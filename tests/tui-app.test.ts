@@ -6,9 +6,12 @@ import { describe, it, expect } from "bun:test";
 import { Effect, Layer } from "effect";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
-import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
+import { jsonResponse, noCacheLayer, stubFetch, verbumOver } from "@/testing/stub-layers";
+import { memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
+import { PreferencesStore, type PreferencesStoreShape } from "@/application/ports/preferences-store";
+import { VerbumLayer } from "@/core/verbum";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 import translationsJson from "@/api/__fixtures__/available-translations.json" with { type: "json" };
 
@@ -20,7 +23,7 @@ const fetch = stubFetch((url) =>
       ? jsonResponse(fixtureJson)
       : jsonResponse({}, 404),
 );
-const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer).pipe(
+const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
@@ -135,5 +138,52 @@ describe("TUI app (OpenTUI test renderer)", () => {
     expect(result.filtered).not.toContain("Berean Standard Bible  ");
     expect(result.reloaded).toContain("Nicodemus");
     expect(result.requested).toContain("https://bible.helloao.org/api/ENGWEBP/JHN/3.json");
+  });
+
+  it("favorites come first with a star; Tab toggles one and saves the list", async () => {
+    const preferences = memoryPreferencesStoreLayer(undefined, ["ENGWEBP"]);
+    const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+      Layer.provideMerge(VerbumLayer),
+      Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
+      Layer.provideMerge(preferences),
+    );
+    const savedAfter = (store: PreferencesStoreShape, want: number) =>
+      Effect.gen(function* () {
+        for (let i = 0; i < 50; i++) {
+          const saved = yield* store.loadFavorites;
+          if (saved.length === want) return saved;
+          yield* Effect.sleep("20 millis");
+        }
+        return yield* store.loadFavorites;
+      });
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* PreferencesStore;
+        const app = yield* mountApp();
+        yield* app.pressKey("x");
+        yield* app.settle;
+        yield* app.typeText("john 3");
+        yield* app.pressEnter;
+        yield* frameWith(app, "Nicodemus");
+        yield* app.pressKey("t");
+        const opened = yield* frameWith(app, "★ World English Bible");
+        yield* app.pressKey("\t");
+        yield* app.settle;
+        const unstarred = yield* app.render;
+        const afterRemove = yield* savedAfter(store, 0);
+        yield* app.pressKey("\t");
+        const restarred = yield* frameWith(app, "★ World English Bible");
+        const afterAdd = yield* savedAfter(store, 1);
+        return { opened, unstarred, restarred, afterRemove, afterAdd };
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    );
+    // The first picker row is the saved favorite, highlighted, with its star.
+    const firstRow = result.opened.split("\n").find((l) => l.includes("▶"));
+    expect(firstRow).toContain("▶ ★ World English Bible");
+    expect(result.opened).toContain("Tab ★ favorite");
+    expect(result.unstarred).not.toContain("★ World English Bible");
+    expect(result.afterRemove).toEqual([]);
+    expect(result.afterAdd).toEqual(["ENGWEBP"]);
   });
 });

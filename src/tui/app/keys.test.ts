@@ -106,7 +106,7 @@ describe("messageForKey", () => {
   it("translation picker: Esc dismisses, ↑ ↓ move, letters (q too) go to the filter input", () => {
     const picking: ReaderState = {
       ...(loaded as Extract<ReaderState, { kind: "loaded" }>),
-      translationPicker: { status: "ready", query: "", items: [], visibleItems: [], selectedIndex: 0 },
+      translationPicker: { status: "ready", query: "", items: [], visibleItems: [], selectedIndex: 0, favorites: [] },
     };
     expect(messageForKey("reader", picking, "escape")).toEqual(action("TranslationPickerDismissed"));
     expect(messageForKey("reader", picking, "up")).toEqual(action("TranslationPickerMovedUp"));
@@ -114,6 +114,15 @@ describe("messageForKey", () => {
     expect(messageForKey("reader", picking, "q")).toBeUndefined();
     expect(messageForKey("reader", picking, "n")).toBeUndefined();
     expect(messageForKey("reader", picking, "return")).toBeUndefined();
+  });
+
+  it("translation picker: Tab toggles the favorite; f still types into the filter", () => {
+    const picking: ReaderState = {
+      ...(loaded as Extract<ReaderState, { kind: "loaded" }>),
+      translationPicker: { status: "ready", query: "", items: [], visibleItems: [], selectedIndex: 0, favorites: [] },
+    };
+    expect(messageForKey("reader", picking, "tab")).toEqual(action("TranslationFavoriteToggled"));
+    expect(messageForKey("reader", picking, "f")).toBeUndefined();
   });
 
   it("loading uses the reading keys (the reducer ignores the ones that do not apply)", () => {

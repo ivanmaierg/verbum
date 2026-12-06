@@ -114,7 +114,7 @@ describe("bottomTitleFor", () => {
       cursorIndex: 0,
       pageStartIndex: 0,
       versePicker: null,
-      translationPicker: { status: "ready", query: "", items: [], visibleItems: [], selectedIndex: 0 },
+      translationPicker: { status: "ready", query: "", items: [], visibleItems: [], selectedIndex: 0, favorites: [] },
       translationId: DEFAULT_TRANSLATION_ID,
       translationName: "Berean Standard Bible",
     };

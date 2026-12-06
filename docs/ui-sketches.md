@@ -241,14 +241,14 @@ Each chapter cell is a fixed width (5 chars). Selected chapter has `accent` back
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-**Layout:** Favorites section at the top (if any exist), then all translations grouped by language. Current translation marked `(current)`. With 1000+ translations available from helloao.org, favorites turn the picker from "endless scroll" into "two clicks."
+**Layout (built 2026-12-06: favorites first, each with a ★; no section headers yet):** Favorites section at the top (if any exist), then all translations grouped by language. Current translation marked `(current)`. With 1000+ translations available from helloao.org, favorites turn the picker from "endless scroll" into "two clicks."
 
 **Interactions:**
 
 - Type any letter → filter activates (search bar)
 - `j/k` move selection
 - `Enter` → switch to that translation
-- `f` → toggle favorite on the highlighted translation (picker stays open, star marker animates in/out)
+- `Tab` → toggle favorite on the highlighted translation (picker stays open, star marker appears or disappears). Not `f`: the filter takes every letter.
 - `Esc` → dismiss
 
 When filtering, both sections are searched together; matches preserve their section grouping.

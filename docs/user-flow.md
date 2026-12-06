@@ -45,7 +45,7 @@ The principle: **specific enough to print → print. Otherwise → navigate.**
 | "Browse all books" | `verbum books` or `Ctrl+K` "books" | ✅ |
 | "Find a book by partial name" | Fuzzy filter / palette | ✅ |
 | "Switch translation" | `Ctrl+K` "translation" | ✅ |
-| "Favorite a translation for quick access" | Translation Picker → press `f` | ✅ |
+| "Favorite a translation for quick access" | Translation Picker → press `Tab` | ✅ |
 | "Resume where I left off" | `verbum` → TUI at last position | ✅ |
 | "Pipe a verse to clipboard" | `verbum john 3:16 \| pbcopy` | ✅ |
 | "Find verses about X" | Palette / search | v4 |
@@ -149,7 +149,7 @@ Direct keybinds are kept minimal. The palette is the universal launcher.
 
 | Key | Action |
 |---|---|
-| `f` | Toggle favorite on the highlighted translation (picker stays open) |
+| `Tab` | Toggle favorite on the highlighted translation (picker stays open; letters go to the filter) |
 
 ### Command palette overlay
 
@@ -171,7 +171,7 @@ The TUI is **keyboard-first** — every action has a keybinding — but **mouse 
 | Open a book (Book List) | Click book row | `Enter` |
 | Open a chapter (Chapter List) | Click chapter cell | `Enter` |
 | Select a translation | Click translation row | `Enter` |
-| Toggle favorite (Translation Picker) | Click the `★` glyph next to a translation | `f` |
+| Toggle favorite (Translation Picker) | Click the `★` glyph next to a translation | `Tab` |
 | Run a palette command/reference | Click result row | `Enter` |
 | Dismiss overlay | Click outside the overlay | `Esc` |
 
@@ -254,7 +254,7 @@ The schema-stable JSON output is the foundation for v11 (LLM/MCP integration) �
 2. Selecting it opens the Translation Picker — favorites section at the top, then all translations grouped by language
 3. User filters with the search bar (e.g. "niv") OR navigates to a favorite
 4. `Enter` selects → active translation changes; current reference is re-fetched in the new translation
-5. **Or** with a translation highlighted, press `f` to toggle favorite — the star marker appears/disappears, persists to `PreferencesStore`, picker stays open
+5. **Or** with a translation highlighted, press `Tab` to toggle favorite — the star marker appears/disappears, persists to `PreferencesStore`, picker stays open
 6. Reading view updates in place
 
 ### Flow 6 — First run

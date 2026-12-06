@@ -13,7 +13,12 @@ import { ChapterCache } from "@/api/cached-bible-repository";
 import { PreferencesStore, type Session } from "@/application/ports/preferences-store";
 import { makeBookId } from "@/domain/book-id";
 import { chaptersForBook } from "@/domain/book-chapters";
-import { DEFAULT_TRANSLATION_ID, type Translation, type TranslationId } from "@/domain/translations";
+import {
+  DEFAULT_TRANSLATION_ID,
+  makeTranslationId,
+  type Translation,
+  type TranslationId,
+} from "@/domain/translations";
 import type { CacheError, ParseError, RepoError } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
 import type { Reference } from "@/domain/reference";
@@ -36,6 +41,10 @@ export interface VerbumShape {
   // Saving never fails; a missing or unreadable session is undefined.
   readonly lastSession: Effect.Effect<Session | undefined>;
   readonly rememberSession: (session: Session) => Effect.Effect<void>;
+  // The favorite translations (roadmap v1), shown first in the picker, and a
+  // way to replace them. Never fails; unreadable favorites are an empty list.
+  readonly favoriteTranslations: Effect.Effect<ReadonlyArray<TranslationId>>;
+  readonly rememberFavorites: (ids: ReadonlyArray<TranslationId>) => Effect.Effect<void>;
   // Downloads every chapter of a translation into the cache, for offline
   // reading (Ivan, 2026-12-06). Resumable: cached chapters cost nothing.
   // A chapter that fails is counted, not fatal; an unknown translation fails.
@@ -153,6 +162,8 @@ export const makeVerbum = Effect.gen(function* () {
     syncTranslation,
     lastSession: preferences.loadSession,
     rememberSession: preferences.saveSession,
+    favoriteTranslations: Effect.map(preferences.loadFavorites, (ids) => ids.map(makeTranslationId)),
+    rememberFavorites: preferences.saveFavorites,
     cacheLocation: cache.location,
     clearCache: cache.clear,
   } satisfies VerbumShape;

@@ -42,11 +42,66 @@ describe("JSON preferences store (ADR 0008)", () => {
     expect(await withStore(dir, (store) => store.loadSession)).toEqual(session);
   });
 
+  it("saves favorite translations next to the session; each save keeps the other", async () => {
+    const dir = join(root, "favorites");
+    await withStore(dir, (store) => store.saveSession(session));
+    await withStore(dir, (store) => store.saveFavorites(["KJV", "BSB"]));
+    await withStore(dir, (store) => store.saveSession({ ...session, translationId: "BSB" }));
+    const [loadedSession, favorites] = await withStore(dir, (store) =>
+      Effect.all([store.loadSession, store.loadFavorites]),
+    );
+    expect(loadedSession).toEqual({ ...session, translationId: "BSB" });
+    expect(favorites).toEqual(["KJV", "BSB"]);
+    expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8"))).toEqual({
+      version: 1,
+      session: { ...session, translationId: "BSB" },
+      favorites: ["KJV", "BSB"],
+    });
+  });
+
+  it("a file from before favorites (session only) loads with no favorites", async () => {
+    const dir = join(root, "old-format");
+    await withStore(dir, (store) => store.saveSession(session));
+    writeFileSync(join(dir, PREFERENCES_FILE), JSON.stringify({ version: 1, session }));
+    const [loadedSession, favorites] = await withStore(dir, (store) =>
+      Effect.all([store.loadSession, store.loadFavorites]),
+    );
+    expect(loadedSession).toEqual(session);
+    expect(favorites).toEqual([]);
+  });
+
+  it("favorites without a session: no session, the favorites load", async () => {
+    const dir = join(root, "favorites-only");
+    await withStore(dir, (store) => store.saveFavorites(["WEB"]));
+    expect(await withStore(dir, (store) => store.loadSession)).toBeUndefined();
+    expect(await withStore(dir, (store) => store.loadFavorites)).toEqual(["WEB"]);
+  });
+
+  it("saves that run at the same time lose nothing", async () => {
+    const dir = join(root, "concurrent");
+    await withStore(dir, (store) =>
+      Effect.all([store.saveSession(session), store.saveFavorites(["KJV"])], { concurrency: "unbounded" }),
+    );
+    expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8"))).toEqual({
+      version: 1,
+      session,
+      favorites: ["KJV"],
+    });
+  });
+
+  it("a corrupt file → no favorites", async () => {
+    const dir = join(root, "corrupt-favorites");
+    await withStore(dir, (store) => store.saveFavorites(["KJV"]));
+    writeFileSync(join(dir, PREFERENCES_FILE), JSON.stringify({ version: 1, favorites: "KJV" }));
+    expect(await withStore(dir, (store) => store.loadFavorites)).toEqual([]);
+  });
+
   it("a directory that cannot be written never fails the save", async () => {
     const blocker = join(root, "blocker");
     writeFileSync(blocker, "a file where the directory should be");
     const dir = join(blocker, "verbum");
     await withStore(dir, (store) => store.saveSession(session));
+    await withStore(dir, (store) => store.saveFavorites(["KJV"]));
     expect(existsSync(dir)).toBe(false);
   });
 });

@@ -2,13 +2,14 @@ import { describe, it, expect } from "bun:test";
 import {
   DEFAULT_TRANSLATION,
   dimmedAfter,
+  favoritesToSave,
   resumeState,
   sessionOf,
   sessionToSave,
   translationAfter,
   withCurrentTranslation,
 } from "@/tui/app/session";
-import { initialReaderState, type ReaderState } from "@/tui/reader/reader-reducer";
+import { initialReaderState, readerReducer, type ReaderState } from "@/tui/reader/reader-reducer";
 import { makeTranslationId } from "@/domain/translations";
 import type { Reference } from "@/domain/reference";
 
@@ -86,6 +87,32 @@ describe("dimmedAfter (keep the page visible and dimmed while the next loads)", 
     expect(dimmedAfter(loading(4), loading(4), page)).toBe(page);
     expect(dimmedAfter(loading(4), loaded(4, 0), page)).toBeNull();
     expect(dimmedAfter(initialReaderState, loading(4), null)).toBeNull();
+  });
+});
+
+describe("favoritesToSave (favorite translations persist after a toggle)", () => {
+  const translations = ["KJV", "BSB"].map((id) => ({
+    id: makeTranslationId(id),
+    name: id,
+    language: "eng",
+    languageEnglishName: "English",
+    textDirection: "ltr" as const,
+  }));
+  const opened = readerReducer(loaded(3, 0), { type: "TranslationPickerOpened" });
+  const ready = readerReducer(opened, { type: "TranslationsFetched", translations, favorites: [makeTranslationId("BSB")] });
+
+  it("a toggle saves the new favorites list", () => {
+    const toggled = readerReducer(ready, { type: "TranslationFavoriteToggled" });
+    expect(favoritesToSave(ready, toggled)).toEqual([]);
+    const again = readerReducer(toggled, { type: "TranslationFavoriteToggled" });
+    expect(favoritesToSave(toggled, again)).toEqual(["BSB"]);
+  });
+
+  it("loading the saved favorites, moving or filtering saves nothing", () => {
+    expect(favoritesToSave(opened, ready)).toBeUndefined();
+    expect(favoritesToSave(ready, readerReducer(ready, { type: "TranslationPickerMovedDown" }))).toBeUndefined();
+    expect(favoritesToSave(ready, readerReducer(ready, { type: "TranslationPickerQueryTyped", query: "k" }))).toBeUndefined();
+    expect(favoritesToSave(loaded(3, 0), loaded(3, 1))).toBeUndefined();
   });
 });
 

@@ -149,11 +149,15 @@ const translationPicker = (h: H, picker: TranslationPickerSubState) => {
         )
         .on("enter", AppMessage.DispatchedReaderAction({ action: { type: "TranslationPickerAccepted" } })),
     ),
+    dimText(h, "  Tab ★ favorite"),
     h.box.style({ flexDirection: "column", marginLeft: 2 }).children(
       ...picker.visibleItems.map((t, i) => {
         const selected = i === picker.selectedIndex;
+        // Favorites come first (the reducer orders them) and carry a star.
+        const favorite = picker.favorites.includes(t.id);
         return h.text.children(
           h.span.style(accent(selected)).children(selected ? "▶ " : "  "),
+          h.span.style({ fg: ACCENT_HEX }).children(favorite ? "★ " : "  "),
           h.span.style(accent(selected)).children(t.name),
           "  ",
           h.span.style({ attributes: DIM }).children(t.languageEnglishName),

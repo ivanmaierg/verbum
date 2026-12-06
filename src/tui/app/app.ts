@@ -13,12 +13,13 @@ import { Session } from "@/core/protocol";
 import {
   DEFAULT_TRANSLATION,
   dimmedAfter,
+  favoritesToSave,
   resumeState,
   sessionToSave,
   translationAfter,
   withCurrentTranslation,
 } from "@/tui/app/session";
-import { FetchChapter, FetchTranslations, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
 import { messageForKey } from "@/tui/app/keys";
 import { readerView, welcomeView } from "@/tui/app/view";
 
@@ -43,7 +44,8 @@ export const isStaleResult = (
 
 // The Commands a reader transition needs: a chapter load when a new load
 // starts (another book, chapter or translation), the translation list when
-// the picker opens, and a session save when the position changed.
+// the picker opens, a session save when the position changed, and a
+// favorites save when a toggle changed them.
 const commandsFor = (prev: ReaderState, next: ReaderState) => {
   const startsLoad =
     next.kind === "loading" &&
@@ -63,6 +65,9 @@ const commandsFor = (prev: ReaderState, next: ReaderState) => {
     ...(opensPicker ? [FetchTranslations.make({})] : []),
     ...((session) => (session === undefined ? [] : [RememberSession.make({ session })]))(
       sessionToSave(prev, next),
+    ),
+    ...((favorites) => (favorites === undefined ? [] : [RememberFavorites.make({ favorites })]))(
+      favoritesToSave(prev, next),
     ),
   ];
 };

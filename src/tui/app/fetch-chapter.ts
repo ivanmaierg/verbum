@@ -29,7 +29,8 @@ export class FetchChapter extends Command.Service<FetchChapter>()("verbum/FetchC
   );
 }
 
-// FetchTranslations — the list for the translation picker (cached by the core).
+// FetchTranslations — the list for the translation picker (cached by the
+// core) and the saved favorites, which the picker shows first.
 export class FetchTranslations extends Command.Service<FetchTranslations>()(
   "verbum/FetchTranslations",
   { success: AppMessage },
@@ -38,11 +39,11 @@ export class FetchTranslations extends Command.Service<FetchTranslations>()(
     Effect.gen(function* () {
       const verbum = yield* Verbum;
       return () =>
-        verbum.listTranslations.pipe(
+        Effect.all([verbum.listTranslations, verbum.favoriteTranslations]).pipe(
           Effect.match({
-            onSuccess: (translations) =>
+            onSuccess: ([translations, favorites]) =>
               AppMessage.DispatchedReaderAction({
-                action: { type: "TranslationsFetched", translations: [...translations] },
+                action: { type: "TranslationsFetched", translations: [...translations], favorites: [...favorites] },
               }),
             onFailure: () =>
               AppMessage.DispatchedReaderAction({ action: { type: "TranslationFetchFailed" } }),
@@ -60,6 +61,19 @@ export class RememberSession extends Command.Service<RememberSession>()("verbum/
     Effect.gen(function* () {
       const verbum = yield* Verbum;
       return ({ session }) => verbum.rememberSession(session).pipe(Effect.as(Component.noop));
+    }),
+  );
+}
+
+// RememberFavorites — save the favorite translations after a toggle. Never fails.
+export class RememberFavorites extends Command.Service<RememberFavorites>()("verbum/RememberFavorites", {
+  args: { favorites: Schema.Array(Schema.String) },
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const verbum = yield* Verbum;
+      return ({ favorites }) =>
+        verbum.rememberFavorites(favorites.map(makeTranslationId)).pipe(Effect.as(Component.noop));
     }),
   );
 }
