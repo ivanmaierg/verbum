@@ -2,49 +2,26 @@
 // stub so no real HTTP hits CI — REQ-13. The compiled-binary CI step (T-18)
 // is the only place real HTTP runs.
 
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { getPassage } from "@/application/get-passage";
-import type { BibleRepository } from "@/application/ports/bible-repository";
-import type { Chapter } from "@/domain/passage";
-import { makeBookId } from "@/domain/book-id";
-import { makeTranslationId } from "@/domain/translations";
+import { createHelloAoBibleRepository } from "@/api/hello-ao-bible-repository";
 import { parseReference } from "@/domain/reference";
 import { renderPassage, renderParseError } from "@/cli/render";
-import { RawChapterResponseSchema } from "@/api/schemas";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 
-// Parse the fixture once and build a domain Chapter from it.
-function buildChapterFromFixture(): Chapter {
-  const parsed = RawChapterResponseSchema.parse(fixtureJson);
-  const jhnResult = makeBookId("JHN");
-  if (!jhnResult.ok) throw new Error("smoke test setup: JHN must be valid");
+// The real adapter over a fetch stub that serves the recorded fixture — no real
+// HTTP, and the adapter's own content flattening is what gets exercised.
+const fixtureRepo = createHelloAoBibleRepository();
+const originalFetch = globalThis.fetch;
 
-  const verses = parsed.chapter.content
-    .filter((item): item is Extract<typeof item, { type: "verse" }> =>
-      item.type === "verse" && "number" in item && "content" in item)
-    .map((item) => {
-      const content = (item as { content: Array<string | { noteId: number }> }).content;
-      const text = content
-        .filter((x): x is string => typeof x === "string")
-        .join(" ")
-        .trim();
-      return { number: (item as { number: number }).number, text };
-    });
+beforeAll(() => {
+  // @ts-expect-error — replacing fetch with a fixture-backed stub
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => fixtureJson });
+});
 
-  return {
-    translationId: makeTranslationId("BSB"),
-    book: jhnResult.value,
-    chapter: 3,
-    verses,
-  };
-}
-
-const fixtureChapter = buildChapterFromFixture();
-
-// Stub repository backed by the recorded fixture — no real HTTP.
-const fixtureRepo: BibleRepository = {
-  getChapter: async () => ({ ok: true, value: fixtureChapter }),
-};
+afterAll(() => {
+  globalThis.fetch = originalFetch;
+});
 
 describe("smoke — john 3:16 happy path", () => {
   it("getPassage returns ok:true with verse text containing 'loved'", async () => {
