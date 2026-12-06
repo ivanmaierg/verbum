@@ -168,3 +168,30 @@ describe("HelloAoBibleRepositoryLayer.getTranslations", () => {
     expect(down.outcome._tag === "Failure" && down.outcome.failure).toEqual({ _tag: "NetworkError", message: "HTTP 500" });
   });
 });
+
+describe("HelloAoBibleRepositoryLayer.getBooks", () => {
+  const booksWith = async (respond: (url: string) => Response) => {
+    const fetch = stubFetch(respond);
+    const layer = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const repo = yield* BibleRepository;
+        return yield* repo.getBooks(bsb);
+      }).pipe(Effect.result, Effect.provide(layer)),
+    );
+    return { outcome, requested: fetch.requested };
+  };
+
+  it("reads {translation}/books.json into chapter ranges", async () => {
+    const { outcome, requested } = await booksWith(() =>
+      jsonResponse({ books: [{ id: "GEN", firstChapterNumber: 1, lastChapterNumber: 50, name: "Genesis" }] }),
+    );
+    expect(requested).toEqual(["https://bible.helloao.org/api/BSB/books.json"]);
+    expect(outcome._tag === "Success" && outcome.success).toEqual([{ id: "GEN", firstChapter: 1, lastChapter: 50 }]);
+  });
+
+  it("404 → TranslationNotFound", async () => {
+    const { outcome } = await booksWith(() => jsonResponse({}, 404));
+    expect(outcome._tag === "Failure" && outcome.failure).toEqual({ _tag: "TranslationNotFound", id: "BSB" });
+  });
+});

@@ -20,6 +20,7 @@ verbum john 3:16                  # one-shot CLI — print passage and exit
 verbum john 3                     # a whole chapter
 verbum john 3:16 --format json    # text (default), json or markdown
 verbum vod                        # verse of the day (also takes --format)
+verbum sync BSB                   # download a whole translation for offline reading
 verbum cache clear                # delete the cached chapters
 verbum --help                     # usage; --version, --completions zsh, …
 ```

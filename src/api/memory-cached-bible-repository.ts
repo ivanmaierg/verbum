@@ -35,5 +35,6 @@ export const makeMemoryCachedBibleRepository = (inner: BibleRepositoryShape) =>
     return {
       getChapter: (t, b, c) => Cache.get(cache, keyOf(t, b, c)),
       getTranslations: () => Cache.get(translations, "all"),
+      getBooks: inner.getBooks,
     } satisfies BibleRepositoryShape;
   });

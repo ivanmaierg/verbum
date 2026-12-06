@@ -21,6 +21,7 @@ const kjv: Translation = {
 function countingSource(list: ReadonlyArray<Translation> | "fail") {
   let calls = 0;
   const repo: BibleRepositoryShape = {
+    getBooks: () => Effect.succeed([]),
     getChapter: () => Effect.die("not used"),
     getTranslations: () =>
       Effect.suspend(() => {

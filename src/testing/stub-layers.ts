@@ -3,7 +3,7 @@
 
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { BibleRepository } from "@/application/ports/bible-repository";
+import { BibleRepository, type BibleRepositoryShape } from "@/application/ports/bible-repository";
 import { ChapterCache } from "@/api/cached-bible-repository";
 import { Verbum, VerbumLayer } from "@/core/verbum";
 import { memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
@@ -37,7 +37,9 @@ export const verbumOver = (
 export const stubRepositoryLayer = (
   getChapter: GetChapter,
   getTranslations: () => Effect.Effect<ReadonlyArray<Translation>, RepoError> = () => Effect.succeed([]),
-): Layer.Layer<BibleRepository> => Layer.succeed(BibleRepository, { getChapter, getTranslations });
+  getBooks: BibleRepositoryShape["getBooks"] = () => Effect.succeed([]),
+): Layer.Layer<BibleRepository> =>
+  Layer.succeed(BibleRepository, { getChapter, getTranslations, getBooks });
 
 export const succeedingRepositoryLayer = (chapter: Chapter): Layer.Layer<BibleRepository> =>
   stubRepositoryLayer(() => Effect.succeed(chapter));

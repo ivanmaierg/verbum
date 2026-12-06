@@ -94,7 +94,8 @@ export const makeCachedBibleRepository = (inner: BibleRepositoryShape) =>
         return fresh;
       });
 
-    return { getChapter, getTranslations } satisfies BibleRepositoryShape;
+    // The book list is one small request, needed only by `verbum sync`: not cached.
+    return { getChapter, getTranslations, getBooks: inner.getBooks } satisfies BibleRepositoryShape;
   });
 
 // ChapterCache — what `verbum cache clear` needs: where the cache lives and a

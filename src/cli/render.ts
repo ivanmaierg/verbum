@@ -2,7 +2,7 @@
 // same error unions with colors and layout — ADR-DESIGN-3. Domain stays pure.
 // All functions are pure (string → string); no IO in this file.
 
-import { ParseError, RepoError, type CacheError } from "@/domain/errors";
+import { ParseError, RepoError, type CacheError, type SyncIncomplete } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
 import type { Reference } from "@/domain/reference";
 import { displayNameFor } from "@/domain/book-suggestions";
@@ -36,6 +36,27 @@ export function renderParseError(err: ParseError): string {
 
 export function renderCacheError(err: CacheError): string {
   return error(`Error: could not clear the chapter cache — ${err.message}`, isColorEnabled(process.stderr));
+}
+
+export function renderSyncIncomplete(err: SyncIncomplete): string {
+  const sample = err.failed.slice(0, 5).join(", ") + (err.failed.length > 5 ? ", …" : "");
+  return error(
+    `Error: ${err.failed.length} chapters of ${err.translationId} could not be downloaded (${sample}). Run verbum sync ${err.translationId} again to retry them.`,
+    isColorEnabled(process.stderr),
+  );
+}
+
+// renderSyncProgress — the one-line progress shown on a TTY during a sync.
+export function renderSyncProgress(translationId: string, done: number, total: number): string {
+  return `\r  syncing ${translationId}: ${done}/${total} chapters`;
+}
+
+export function renderSyncDone(translationId: string, chapters: number, skippedBooks: ReadonlyArray<string>): string {
+  const skipped =
+    skippedBooks.length === 0
+      ? ""
+      : ` Skipped ${skippedBooks.length} books verbum cannot open yet (${skippedBooks.join(", ")}).`;
+  return `Synced ${translationId}: ${chapters} chapters ready for offline reading.${skipped}`;
 }
 
 export function renderRepoError(err: RepoError): string {

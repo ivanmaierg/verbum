@@ -36,10 +36,31 @@ export interface VerbumShape {
   // Saving never fails; a missing or unreadable session is undefined.
   readonly lastSession: Effect.Effect<Session | undefined>;
   readonly rememberSession: (session: Session) => Effect.Effect<void>;
+  // Downloads every chapter of a translation into the cache, for offline
+  // reading (Ivan, 2026-12-06). Resumable: cached chapters cost nothing.
+  // A chapter that fails is counted, not fatal; an unknown translation fails.
+  readonly syncTranslation: (
+    translationId: TranslationId,
+    onProgress: (done: number, total: number) => Effect.Effect<void>,
+  ) => Effect.Effect<SyncReport, RepoError>;
   // Where the chapter cache lives, and a way to empty it.
   readonly cacheLocation: string;
   readonly clearCache: Effect.Effect<void, CacheError>;
 }
+
+export interface SyncReport {
+  // Chapters now in the cache.
+  readonly chapters: number;
+  // Chapters in a book's range that the translation does not have (partial
+  // translations list ranges with gaps): not an error.
+  readonly absent: number;
+  readonly failed: ReadonlyArray<string>;
+  // Books the source has that verbum cannot open yet (deuterocanon).
+  readonly skippedBooks: ReadonlyArray<string>;
+}
+
+// Parallel chapter requests during a sync: fast, and polite to a free API.
+export const SYNC_CONCURRENCY = 8;
 
 export class Verbum extends Context.Service<Verbum, VerbumShape>()("verbum/Verbum") {}
 
@@ -71,6 +92,46 @@ export const makeVerbum = Effect.gen(function* () {
       Effect.tap(() => prefetchNeighbors(ref, translationId)),
     );
 
+  const syncTranslation = (
+    translationId: TranslationId,
+    onProgress: (done: number, total: number) => Effect.Effect<void>,
+  ) =>
+    Effect.gen(function* () {
+      const books = yield* repo.getBooks(translationId);
+      const known = books.flatMap((b) => {
+        const id = makeBookId(b.id);
+        return id.ok ? [{ book: id.value, first: b.firstChapter, last: b.lastChapter }] : [];
+      });
+      const skippedBooks = books.filter((b) => !makeBookId(b.id).ok).map((b) => b.id);
+      const chapters = known.flatMap(({ book, first, last }) =>
+        Array.from({ length: last - first + 1 }, (_, i) => ({ book, chapter: first + i })),
+      );
+      const total = chapters.length;
+      let done = 0;
+      let absent = 0;
+      const failed: string[] = [];
+      yield* onProgress(0, total);
+      yield* Effect.forEach(
+        chapters,
+        ({ book, chapter }) =>
+          repo.getChapter(translationId, book, chapter).pipe(
+            Effect.catch((error) =>
+              Effect.sync(() =>
+                error._tag === "ChapterNotFound" ? void absent++ : void failed.push(`${book} ${chapter}`),
+              ),
+            ),
+            Effect.andThen(Effect.suspend(() => onProgress(++done, total))),
+          ),
+        { concurrency: SYNC_CONCURRENCY, discard: true },
+      );
+      return {
+        chapters: total - absent - failed.length,
+        absent,
+        failed: failed.sort(),
+        skippedBooks,
+      } satisfies SyncReport;
+    });
+
   const verseOfTheDay = (date: Date) =>
     Effect.gen(function* () {
       const entry = pickVerseForDate(date, VERSE_POOL);
@@ -89,6 +150,7 @@ export const makeVerbum = Effect.gen(function* () {
     readChapter,
     listTranslations: Effect.suspend(() => repo.getTranslations()),
     verseOfTheDay,
+    syncTranslation,
     lastSession: preferences.loadSession,
     rememberSession: preferences.saveSession,
     cacheLocation: cache.location,

@@ -56,6 +56,17 @@ export const RawTranslationsResponseSchema = Schema.Struct({
   translations: Schema.Array(RawTranslationSchema),
 });
 
+// {translation}/books.json — only the fields verbum uses.
+export const RawBooksResponseSchema = Schema.Struct({
+  books: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      firstChapterNumber: Schema.Number,
+      lastChapterNumber: Schema.Number,
+    }),
+  ),
+});
+
 export const RawChapterResponseSchema = Schema.Struct({
   translation: Schema.Struct({ id: Schema.String }),
   book: Schema.Struct({ id: Schema.String }),
