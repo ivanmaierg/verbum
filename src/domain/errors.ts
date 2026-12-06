@@ -1,18 +1,22 @@
 // Why: centralises the error types so every layer imports the exact variant it
-// needs. ParseError is pure input validation (a `kind` union returned inside a
-// Result). RepoError is what an Effect program fails with: a Schema tagged
-// union, so it is plain data (safe to keep in UI state, encodable later) and
-// matches with `_tag` (Effect.catchTag, RepoError.match) — ADR 0011.
+// needs. Both unions are Schema tagged unions: plain data (safe to keep in UI
+// state, encodable later) discriminated by `_tag`, matched exhaustively with
+// `.match` or `Effect.catchTag` — ADR 0011.
+// ParseError is pure input validation (returned inside a Result by the
+// domain). RepoError is what the repository port fails with.
 
 import { Schema } from "effect";
 
-export type UnknownBookError = { kind: "unknown_book"; input: string };
+export const ParseError = Schema.TaggedUnion({
+  EmptyInput: {},
+  UnknownBook: { input: Schema.String },
+  MalformedChapterVerse: { input: Schema.String },
+  OutOfRange: { chapter: Schema.Number, max: Schema.Number },
+});
 
-export type ParseError =
-  | { kind: "empty_input" }
-  | { kind: "unknown_book"; input: string }
-  | { kind: "malformed_chapter_verse"; input: string }
-  | { kind: "out_of_range"; chapter: number; max: number };
+export type ParseError = typeof ParseError.Type;
+
+export type UnknownBookError = typeof ParseError.cases.UnknownBook.Type;
 
 export const RepoError = Schema.TaggedUnion({
   NetworkError: { message: Schema.String },

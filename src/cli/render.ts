@@ -2,33 +2,22 @@
 // same error unions with colors and layout — ADR-DESIGN-3. Domain stays pure.
 // All functions are pure (string → string); no IO in this file.
 
-import { RepoError, type ParseError } from "@/domain/errors";
+import { ParseError, RepoError } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
 import { error, isColorEnabled } from "./ansi";
 
-// formatParseError — private, returns plain text. Public wrapper applies color gate.
-// Exhaustive switch with a never fallthrough — R5, REQ-11.
-// The unknown_book message MUST name the token so SCN-3 passes.
-function formatParseError(err: ParseError): string {
-  switch (err.kind) {
-    case "empty_input":
-      return "Error: reference cannot be empty. Try: verbum john 3:16";
-    case "unknown_book":
-      return `Error: unknown book "${err.input}". Try a book name like "john" or "genesis".`;
-    case "malformed_chapter_verse":
-      return `Error: malformed chapter:verse "${err.input}". Expected format: <book> <chapter>:<verse> (e.g. john 3:16)`;
-    case "out_of_range":
-      return `Error: chapter ${err.chapter} exceeds maximum ${err.max} for this book.`;
-    default: {
-      // Exhaustiveness check — if a new ParseError variant is added, this line
-      // becomes a type error at compile time (R5).
-      const _exhaustive: never = err;
-      throw new Error(`Unhandled ParseError kind: ${JSON.stringify(_exhaustive)}`);
-    }
-  }
-}
+// formatParseError / formatRepoError return plain text; the public wrappers
+// apply the color gate. `match` is exhaustive: a new variant is a compile
+// error here — R5, REQ-11. The UnknownBook message MUST name the token (SCN-3).
+const formatParseError = ParseError.match({
+  EmptyInput: () => "Error: reference cannot be empty. Try: verbum john 3:16",
+  UnknownBook: (err) =>
+    `Error: unknown book "${err.input}". Try a book name like "john" or "genesis".`,
+  MalformedChapterVerse: (err) =>
+    `Error: malformed chapter:verse "${err.input}". Expected format: <book> <chapter>:<verse> (e.g. john 3:16)`,
+  OutOfRange: (err) => `Error: chapter ${err.chapter} exceeds maximum ${err.max} for this book.`,
+});
 
-// RepoError.match is exhaustive: a new variant is a compile error here — R5.
 const formatRepoError = RepoError.match({
   NetworkError: (err) => `Error: network failure — ${err.message}`,
   SchemaMismatch: (err) => `Error: unexpected API response — ${err.details}`,

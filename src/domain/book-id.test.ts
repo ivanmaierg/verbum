@@ -18,7 +18,7 @@ describe("makeBookId", () => {
     const result = makeBookId("xyzzy");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("unknown_book");
+    expect(result.error._tag).toBe("UnknownBook");
     expect(result.error.input).toBe("xyzzy");
   });
 
@@ -26,7 +26,7 @@ describe("makeBookId", () => {
     const result = makeBookId("");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("unknown_book");
+    expect(result.error._tag).toBe("UnknownBook");
   });
 
   it("accepts REV — last book in the canonical set", () => {

@@ -165,7 +165,7 @@ export function parseReference(input: string): Result<Reference, ParseError> {
 
   // Empty or whitespace-only input.
   if (trimmed.length === 0) {
-    return { ok: false, error: { kind: "empty_input" } };
+    return { ok: false, error: { _tag: "EmptyInput" } };
   }
 
   // Split on first space: everything before is the book token.
@@ -175,7 +175,7 @@ export function parseReference(input: string): Result<Reference, ParseError> {
     // No space found — no chapter:verse token at all.
     return {
       ok: false,
-      error: { kind: "malformed_chapter_verse", input: trimmed },
+      error: { _tag: "MalformedChapterVerse", input: trimmed },
     };
   }
 
@@ -185,13 +185,13 @@ export function parseReference(input: string): Result<Reference, ParseError> {
   // Resolve book alias case-insensitively (SCN-6).
   const canonicalId = BOOK_ALIASES[rawBook.toLowerCase()];
   if (canonicalId === undefined) {
-    return { ok: false, error: { kind: "unknown_book", input: rawBook } };
+    return { ok: false, error: { _tag: "UnknownBook", input: rawBook } };
   }
 
   const bookResult = makeBookId(canonicalId);
   if (!bookResult.ok) {
     // Should not happen — alias map only contains valid USFM codes.
-    return { ok: false, error: { kind: "unknown_book", input: rawBook } };
+    return { ok: false, error: { _tag: "UnknownBook", input: rawBook } };
   }
 
   // Parse <chapter>:<verse> or <chapter> (whole-chapter).
@@ -203,7 +203,7 @@ export function parseReference(input: string): Result<Reference, ParseError> {
     if (!Number.isInteger(chapter) || chapter < 1 || rest !== String(chapter)) {
       return {
         ok: false,
-        error: { kind: "malformed_chapter_verse", input: rest },
+        error: { _tag: "MalformedChapterVerse", input: rest },
       };
     }
     return {
@@ -230,7 +230,7 @@ export function parseReference(input: string): Result<Reference, ParseError> {
   ) {
     return {
       ok: false,
-      error: { kind: "malformed_chapter_verse", input: rest },
+      error: { _tag: "MalformedChapterVerse", input: rest },
     };
   }
 

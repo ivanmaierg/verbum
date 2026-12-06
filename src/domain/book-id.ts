@@ -2,8 +2,8 @@
 // passing through the alias map — R6. The single `as BookId` cast lives here;
 // all callers use makeBookId (review-blocker otherwise).
 //
-// Note: the factory returns UnknownBookError { kind: "unknown_book" } rather
-// than InvalidBookError { kind: "invalid_book" } because "unknown_book" matches
+// Note: the factory returns an UnknownBook error rather
+// than an "invalid book" error because UnknownBook matches
 // the ParseError vocabulary the user sees — consistency over house-rules example.
 
 import type { Result } from "@/domain/result";
@@ -29,7 +29,7 @@ const CANONICAL = new Set<string>([
 
 export function makeBookId(s: string): Result<BookId, UnknownBookError> {
   if (!CANONICAL.has(s)) {
-    return { ok: false, error: { kind: "unknown_book", input: s } };
+    return { ok: false, error: { _tag: "UnknownBook", input: s } };
   }
   return { ok: true, value: s as BookId }; // the only `as BookId` cast — R6
 }
