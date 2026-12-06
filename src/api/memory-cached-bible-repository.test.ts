@@ -49,6 +49,25 @@ describe("makeMemoryCachedBibleRepository", () => {
     expect(inner.calls).toEqual([3]);
   });
 
+  it("ids with any characters round-trip through the key (no delimiter clash)", async () => {
+    const seen: unknown[] = [];
+    const inner: BibleRepositoryShape = {
+      getChapter: (t, b, c) =>
+        Effect.sync(() => {
+          seen.push([t, b, c]);
+          return { ...chapterOf(c), translationId: t };
+        }),
+    };
+    const odd = "A|B\"x" as typeof DEFAULT_TRANSLATION_ID;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const repo = yield* makeMemoryCachedBibleRepository(inner);
+        yield* repo.getChapter(odd, jhn, 3);
+      }),
+    );
+    expect(seen).toEqual([[odd, jhn, 3]]);
+  });
+
   it("different chapters are different entries", async () => {
     const inner = countingRepo((c) => Effect.succeed(chapterOf(c)));
     await Effect.runPromise(

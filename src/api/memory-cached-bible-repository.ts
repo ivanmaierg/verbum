@@ -12,16 +12,16 @@ import type { TranslationId } from "@/domain/translations";
 // Chapters are a few KB; 200 covers a long reading session.
 export const MEMORY_CACHE_CAPACITY = 200;
 
-type Key = `${string}|${string}|${number}`;
-const keyOf = (t: TranslationId, b: BookId, c: number): Key => `${t}|${b}|${c}`;
+// A JSON tuple: a string (so the Cache compares keys by value) that decodes
+// back to the exact arguments, whatever characters the ids hold.
+type Key = string;
+const keyOf = (t: TranslationId, b: BookId, c: number): Key => JSON.stringify([t, b, c]);
+const argsOf = (key: Key) => JSON.parse(key) as [TranslationId, BookId, number];
 
 export const makeMemoryCachedBibleRepository = (inner: BibleRepositoryShape) =>
   Effect.gen(function* () {
     const cache = yield* Cache.makeWith(
-      (key: Key) => {
-        const [t, b, c] = key.split("|") as [TranslationId, BookId, string];
-        return inner.getChapter(t, b, Number(c));
-      },
+      (key: Key) => inner.getChapter(...argsOf(key)),
       {
         capacity: MEMORY_CACHE_CAPACITY,
         timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
