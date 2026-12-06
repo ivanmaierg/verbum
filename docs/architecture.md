@@ -56,57 +56,58 @@ Since the Effect port (ADR 0011, plan §11) the drivers reach the inside through
 
 | Layer | Technology |
 |---|---|
-| Runtime | Bun 1.2.19+ |
-| Language | TypeScript |
-| TUI | Effect UI (`effect/ui`) on `@effect/ui-opentui` + `@opentui/core` (ADR 0011) |
-| Validation | Zod (boundary only — never leaks into domain) |
+| Runtime | Bun 1.3.14+ |
+| Language | TypeScript (strict, `exactOptionalPropertyTypes`) |
+| Effects | Effect 4: services, Layers, typed errors (ADR 0011) |
+| CLI | `effect/cli` |
+| TUI | Effect UI (`effect/ui`) on `@effect/ui-opentui` + `@opentui/core` |
+| Validation | Effect Schema, at the API and storage boundaries only |
 | Data source | Free Use Bible API (`https://bible.helloao.org`) |
 | Distribution | `bun build --compile` → standalone binary |
 
+Exact versions and the upgrade procedure: [NOTES-versions.md](NOTES-versions.md).
+
 ## Ports
 
-| Port | Responsibility | v1 adapter |
+| Port | Responsibility | Adapter |
 |---|---|---|
-| `BibleRepository` | `getTranslations`, `getBooks`, `getChapter` | `HelloAoBibleRepository` (HTTP + Zod parsing) |
-| `Cache<K, V>` | Read-through cache for immutable Bible data | `FilesystemCache` (decorates the repository) |
-| `PreferencesStore` | Persist last-read passage, default translation | `JsonPreferencesStore` (`~/.config/verbum/preferences.json`) |
+| `BibleRepository` | `getChapter`, `getTranslations`, `getBooks` | `HelloAoBibleRepository` (HttpClient + Schema), wrapped by `CachedBibleRepository` (disk) and `MemoryCachedBibleRepository` |
+| `ChapterCache` | Where the cache lives; clear it | KeyValueStore on disk (ADR 0006) |
+| `PreferencesStore` | The last reading session (chapter, verse, translation) | JSON file in the config directory (ADR 0008) |
 
 ## Domain model
 
 | Type | Kind | Notes |
 |---|---|---|
-| `Reference` | Value object | `{ book: BookId, chapter: int, verses?: Range }` — parsed from "john 3:16" |
-| `BookId` | Branded string | `z.string().brand<"BookId">()` — e.g. `"GEN"`, `"JHN"` |
-| `BookCatalog` | Pure service | Canonical list + alias map (`"john"` → `"JHN"`, `"1cor"` → `"1CO"`) |
-| `Passage` | Aggregate | `{ reference, translation, verses[] }` — what users actually want |
-| `Translation` | Value object | `{ id, name, language, ... }` |
-| `ReferenceParser` | Pure function | `string → Reference \| ParseError` — the core parsing logic |
+| `Reference` | Value object | `{ book: BookId, chapter, verses: { start, end } }` — parsed from "john 3:16" |
+| `BookId` | Branded string | Built only by `makeBookId` (rule 6) — e.g. `"GEN"`, `"JHN"` |
+| `Passage` / `Chapter` | Aggregates | The verses a reference resolves to / a whole chapter |
+| `Translation` | Value object | `{ id, name, language, languageEnglishName, textDirection }` |
+| `ParseError`, `RepoError`, … | Schema tagged unions | Discriminated by `_tag` (rule 5) |
+| `parseReference` | Pure function | `string → Result<Reference, ParseError>` |
 
 ## Folder layout
 
 ```
-verbum/
-├── docs/                      # this directory
-├── src/
-│   ├── index.tsx              # entry — routes between CLI and TUI mode
-│   ├── domain/                # pure logic — zero deps
-│   ├── application/           # use cases
-│   ├── api/                   # Zod schemas + HelloAoBibleRepository
-│   ├── infrastructure/        # FilesystemCache, JsonPreferencesStore
-│   ├── tui/                   # OpenTUI components
-│   └── cli/                   # argv parsing for one-shot mode
-├── package.json
-├── tsconfig.json
-└── README.md
+src/
+├── index.ts         # entry — CLI or TUI; the only importer of runtime/
+├── domain/          # pure logic and value Schemas — zero IO
+├── application/     # use cases and ports (Effect services)
+├── core/            # the Verbum service + protocol Schemas — what clients use
+├── api/             # adapters: helloao HTTP, disk/memory caches, preferences file
+├── runtime/         # AppLayer — wires adapters, cache and config directories
+├── cli/             # effect/cli command tree, rendering, spinner
+├── tui/             # Effect UI app (app/), reader reducer and text helpers (reader/)
+└── testing/         # stub Layers and helpers for tests
 ```
 
 ## Dual-mode entry
 
-- `verbum` (no args) → launch full TUI
-- `verbum <reference>` → print passage and exit (one-shot CLI)
+- `verbum` (no args) → the TUI (it reopens the last session)
+- `verbum <reference>` / `vod` / `sync` / `cache clear` → the CLI
 
-Both modes go through the same use cases. The presentation layer is the only thing that differs.
+Both drive the same core (`Verbum`). Only the presentation differs.
 
-## Boundary discipline (Zod)
+## Boundary discipline (Schema)
 
-Zod schemas live in `src/api/` only. They parse untrusted JSON from the API into branded domain types. The application and domain layers see plain TypeScript types — never `z.infer<...>` directly. This keeps the validation library replaceable and the domain pure.
+Effect Schemas decode untrusted JSON (the API, the cache files, the preferences file) at the boundary. Domain and application code see plain TypeScript types. A decode failure becomes a typed error (`SchemaMismatch`) or, for local files, a cache miss / "no session".

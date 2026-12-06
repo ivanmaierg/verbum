@@ -10,7 +10,7 @@
 
 A TUI + CLI Bible reader. Built on **Hexagonal (Ports & Adapters)** with a **Screaming** top-level structure, so the API, the TUI, or the runtime can be swapped without touching the domain.
 
-> **Status:** v1 in progress. The CLI (`verbum john 3:16`, `verbum vod`) and the TUI reader work. Next: a port to Effect 4 and Effect UI (see [docs/plans/effect-opentui-port.md](docs/plans/effect-opentui-port.md)).
+> **Status:** v1 in progress. The CLI and the TUI reader work on Effect 4 and Effect UI: passages, chapters, `--format`, verse of the day, translations, an offline cache with `verbum sync`, and reopening where you left off. The port record is in [docs/plans/effect-opentui-port.md](docs/plans/effect-opentui-port.md).
 
 ## Two modes, one binary
 
@@ -49,13 +49,18 @@ Both modes call the same use cases. Only the presentation layer differs.
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│ PRESENTATION (drivers)                               │
-│   TUI (Effect UI/OpenTUI)  •  CLI (effect/cli)     │
+│ CLIENTS (drivers)                                    │
+│   TUI (Effect UI/OpenTUI)  •  CLI (effect/cli)       │
 └─────────────────────┬────────────────────────────────┘
                       ▼
 ┌──────────────────────────────────────────────────────┐
-│ APPLICATION (use cases)                              │
-│   GetPassage  •  ListTranslations  •  …              │
+│ CORE API — the Verbum service (src/core)             │
+│   readPassage • readChapter • sync • lastSession … │
+└─────────────────────┬────────────────────────────────┘
+                      ▼
+┌──────────────────────────────────────────────────────┐
+│ APPLICATION (use cases + ports)                      │
+│   getPassage  •  getChapter  •  verse of the day     │
 └─────────────────────┬────────────────────────────────┘
                       ▼
 ┌──────────────────────────────────────────────────────┐
@@ -65,7 +70,7 @@ Both modes call the same use cases. Only the presentation layer differs.
                       ▲ implements ports
 ┌─────────────────────┴────────────────────────────────┐
 │ INFRASTRUCTURE (driven adapters)                     │
-│   HelloAoBibleRepository  •  FilesystemCache  •  …   │
+│   helloao HTTP • disk + memory cache • preferences   │
 └──────────────────────────────────────────────────────┘
 ```
 

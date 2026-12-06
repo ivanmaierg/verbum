@@ -18,5 +18,5 @@ This directory holds the design and decision history for `verbum`.
 1. Start with **architecture.md** for the shape of the system.
 2. Read **user-flow.md** to see how users move through it.
 3. Open **roadmap.md** to see where it's going.
-4. Skim **house-rules.md** before writing TypeScript — these constraints keep a future Go port mechanical.
+4. Skim **house-rules.md** before writing TypeScript — the rules that keep the hexagon and the Effect conventions consistent.
 5. Dive into **decisions/** when you ask "why was it built this way?".
