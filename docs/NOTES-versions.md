@@ -8,8 +8,8 @@ verbum pins exact versions of the Effect and OpenTUI packages. Their UI, CLI and
 |---|---|---|---|
 | `effect` | 4.2.0 | npm | Includes `effect/ui`, `effect/cli`, `effect/http`. Release commit [`b16fde2`](https://github.com/Effect-TS/effect/commit/b16fde22dd9ade441a56c0b05006b171cf3a31a8) (Effect-TS/effect, 2026-12-02). |
 | `@effect/platform-bun` | 4.2.0 | npm | Same release train as `effect`. |
-| `@effect/ui-opentui` | 4.2.0 (from Phase 4) | npm | Same release train. Peer: `@opentui/core ^0.9.9`. Needs Bun 1.3.14+. |
-| `@opentui/core`, `@opentui/react` | 0.9.13 | npm | `@opentui/react` is removed at the end of Phase 4. |
+| `@effect/ui-opentui` | 4.2.0 | npm | Same release train. Peer: `@opentui/core ^0.9.9`. Needs Bun 1.3.14+. |
+| `@opentui/core` | 0.9.13 | npm | Peer of `@effect/ui-opentui`; also used directly for `TextAttributes`. React and `@opentui/react` are gone since Phase 4. |
 | `typescript` | 5.9.3 | npm | Used by `bun run typecheck` and CI. |
 | Bun | 1.3.14 | CI (`.github/workflows/ci.yml`) | The minimum for `@effect/ui-opentui`. |
 

@@ -5,8 +5,6 @@
     "moduleResolution": "bundler",
     "strict": true,
     "exactOptionalPropertyTypes": true,
-    "jsx": "react-jsx",
-    "jsxImportSource": "@opentui/react",
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]

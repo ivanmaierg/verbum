@@ -3,12 +3,11 @@
 // is the only place real HTTP runs.
 
 import { describe, it, expect } from "bun:test";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { getPassage } from "@/application/get-passage";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { parseReference } from "@/domain/reference";
 import { renderPassage, renderParseError } from "@/cli/render";
-import { runAsResult } from "@/runtime/run-as-result";
 import { jsonResponse, stubFetch } from "@/testing/stub-layers";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 
@@ -20,16 +19,15 @@ const fetch = stubFetch((url) =>
 const fixtureLayer = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
 
 describe("smoke — john 3:16 happy path", () => {
-  it("getPassage returns ok:true with verse text containing 'loved'", async () => {
+  it("getPassage succeeds with verse text containing 'loved'", async () => {
     const refResult = parseReference("john 3:16");
     expect(refResult.ok).toBe(true);
     if (!refResult.ok) return;
 
-    const passageResult = await runAsResult(getPassage(refResult.value), fixtureLayer);
-    expect(passageResult.ok).toBe(true);
-    if (!passageResult.ok) return;
-
-    const rendered = renderPassage(passageResult.value);
+    const passage = await Effect.runPromise(
+      getPassage(refResult.value).pipe(Effect.provide(fixtureLayer)),
+    );
+    const rendered = renderPassage(passage);
     expect(rendered).toContain("loved");
     // stdout has the verse text; stderr is empty (no stderr in this test).
     expect(rendered.length).toBeGreaterThan(0);

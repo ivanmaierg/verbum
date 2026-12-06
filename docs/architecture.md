@@ -11,7 +11,7 @@ Arrows point inward. The domain knows nothing about HTTP, OpenTUI, the filesyste
 ```
 ┌──────────────────────────────────────────────────────┐
 │ PRESENTATION (drivers)                               │
-│   TUI adapter (OpenTUI/React)  •  CLI adapter (argv) │
+│   TUI (Effect UI/OpenTUI)  •  CLI (effect/cli)     │
 └─────────────────────┬────────────────────────────────┘
                       │ calls use cases
                       ▼
@@ -43,7 +43,7 @@ Arrows point inward. The domain knows nothing about HTTP, OpenTUI, the filesyste
 |---|---|
 | Runtime | Bun 1.2.19+ |
 | Language | TypeScript |
-| TUI | `@opentui/core` + `@opentui/react` |
+| TUI | Effect UI (`effect/ui`) on `@effect/ui-opentui` + `@opentui/core` (ADR 0011) |
 | Validation | Zod (boundary only — never leaks into domain) |
 | Data source | Free Use Bible API (`https://bible.helloao.org`) |
 | Distribution | `bun build --compile` → standalone binary |

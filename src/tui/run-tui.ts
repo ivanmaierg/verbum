@@ -1,0 +1,44 @@
+// Why: the TUI entry. It checks the terminal first (same rules and messages as
+// before), then runs the Effect UI app on the OpenTUI host. OpenTuiHost.run
+// owns the renderer and returns when it is destroyed: `q`, Ctrl+C or an exit
+// signal. Does NOT call process.exit — that's the entry point's job.
+
+import { Effect, Layer } from "effect";
+import { OpenTuiHost } from "@effect/ui-opentui";
+import type { BibleRepository } from "@/application/ports/bible-repository";
+import { App } from "@/tui/app/app";
+import { FetchChapter } from "@/tui/app/fetch-chapter";
+
+export const MIN_COLUMNS = 60;
+export const MIN_ROWS = 20;
+
+// terminalProblem — why the TUI cannot start here, or null when it can.
+export function terminalProblem(stdout: {
+  isTTY?: boolean;
+  columns?: number;
+  rows?: number;
+}): string | null {
+  if (stdout.isTTY !== true) {
+    return "verbum: interactive TUI requires a TTY — run without piping";
+  }
+  const cols = stdout.columns ?? 0;
+  const rows = stdout.rows ?? 0;
+  if (cols < MIN_COLUMNS || rows < MIN_ROWS) {
+    return `verbum: terminal too small (minimum ${MIN_COLUMNS}×${MIN_ROWS}, current ${cols}×${rows})`;
+  }
+  return null;
+}
+
+export async function runTui(layer: Layer.Layer<BibleRepository>): Promise<void> {
+  const problem = terminalProblem(process.stdout);
+  if (problem !== null) {
+    process.stderr.write(problem + "\n");
+    return;
+  }
+
+  await Effect.runPromise(
+    OpenTuiHost.run(App, { columns: process.stdout.columns ?? MIN_COLUMNS }).pipe(
+      Effect.provide(FetchChapter.layer.pipe(Layer.provide(layer))),
+    ),
+  );
+}

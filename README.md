@@ -36,7 +36,7 @@ Both modes call the same use cases. Only the presentation layer differs.
 |--------------|-----------------------------------------------------|
 | Runtime      | Bun 1.3.14+                                         |
 | Language     | TypeScript                                          |
-| TUI          | `@opentui/core` + `@opentui/react`                  |
+| TUI          | Effect UI on `@effect/ui-opentui` (OpenTUI 0.9)     |
 | Effects      | Effect 4 (services, Layers, typed errors, Schema)   |
 | Validation   | Effect Schema (decoding at the API boundary only)   |
 | Data         | [Free Use Bible API](https://bible.helloao.org)     |
@@ -47,7 +47,7 @@ Both modes call the same use cases. Only the presentation layer differs.
 ```
 ┌──────────────────────────────────────────────────────┐
 │ PRESENTATION (drivers)                               │
-│   TUI adapter (OpenTUI/React)  •  CLI adapter (argv) │
+│   TUI (Effect UI/OpenTUI)  •  CLI (effect/cli)     │
 └─────────────────────┬────────────────────────────────┘
                       ▼
 ┌──────────────────────────────────────────────────────┐
