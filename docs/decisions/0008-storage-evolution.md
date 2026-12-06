@@ -1,7 +1,14 @@
 # 0008 — Storage evolution: JSON now, SQLite at v4
 
-- Status: accepted
+- Status: accepted (PreferencesStore built 2026-12-06, see the update)
 - Date: 2026-05-09
+
+> **Update (2026-12-06, Effect port phase 8).** `PreferencesStore` is built as an Effect service (`src/application/ports/preferences-store.ts`) with a JSON file adapter (`src/api/json-preferences-store.ts`). What it stores follows Ivan's choice (option B): the **last reading session** — book, chapter, the verse at the cursor, and the translation (id and name). The TUI reopens there instead of the welcome screen.
+>
+> - **Location:** `preferences.json` in the platform config directory: `~/Library/Application Support/verbum` on macOS, `$XDG_CONFIG_HOME/verbum` or `~/.config/verbum` on Linux. `VERBUM_CONFIG_DIR` overrides it. It is separate from the chapter cache, so `verbum cache clear` keeps the session.
+> - **Format:** `{ "version": 1, "session": { ref, translationId, translationName } }`, decoded with Effect Schema. A missing, corrupt or unknown-version file means "no session"; the next save replaces it.
+> - **Failure:** saving never fails the app. Without a usable config directory, the session lasts one run (in memory).
+> - **Not stored yet:** favorite translations (roadmap v1 item), bookmarks and history (v2).
 
 ## Context
 

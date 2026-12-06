@@ -8,8 +8,17 @@ import { Subscription } from "effect/ui";
 import { OpenTui, OpenTuiCommand, OpenTuiSubscription } from "@effect/ui-opentui";
 import { initialReaderState, readerReducer, type ReaderAction, type ReaderState } from "@/tui/reader/reader-reducer";
 import { boxWidthFor } from "@/tui/reader/reader-text";
-import { AppMessage, ReaderStateSchema } from "@/tui/app/messages";
-import { FetchChapter, FetchTranslations } from "@/tui/app/fetch-chapter";
+import { AppMessage, DimmedPageSchema, ReaderStateSchema } from "@/tui/app/messages";
+import { Session } from "@/core/protocol";
+import {
+  DEFAULT_TRANSLATION,
+  dimmedAfter,
+  resumeState,
+  sessionToSave,
+  translationAfter,
+  withCurrentTranslation,
+} from "@/tui/app/session";
+import { FetchChapter, FetchTranslations, RememberSession } from "@/tui/app/fetch-chapter";
 import { messageForKey } from "@/tui/app/keys";
 import { readerView, welcomeView } from "@/tui/app/view";
 
@@ -34,7 +43,7 @@ export const isStaleResult = (
 
 // The Commands a reader transition needs: a chapter load when a new load
 // starts (another book, chapter or translation), the translation list when
-// the picker opens.
+// the picker opens, and a session save when the position changed.
 const commandsFor = (prev: ReaderState, next: ReaderState) => {
   const startsLoad =
     next.kind === "loading" &&
@@ -52,37 +61,71 @@ const commandsFor = (prev: ReaderState, next: ReaderState) => {
       ? [FetchChapter.make({ ref: next.ref, translationId: next.translationId })]
       : []),
     ...(opensPicker ? [FetchTranslations.make({})] : []),
+    ...((session) => (session === undefined ? [] : [RememberSession.make({ session })]))(
+      sessionToSave(prev, next),
+    ),
   ];
 };
 
 export const App = OpenTui.component({
   name: "VerbumApp",
-  props: Schema.Struct({ columns: Schema.Number }),
+  // resume: the saved session, if any — the app then skips the welcome screen.
+  props: Schema.Struct({ columns: Schema.Number, resume: Schema.NullOr(Session) }),
   model: Schema.Struct({
     screen: Schema.Literals(["welcome", "reader"]),
     reader: ReaderStateSchema,
+    // The translation being read; a reference from the palette keeps it.
+    translation: Schema.Struct({ id: Schema.String, name: Schema.String }),
+    // The previous page, shown dimmed while the next chapter loads.
+    dimmed: Schema.NullOr(DimmedPageSchema),
     spinnerFrame: Schema.Number,
     columns: Schema.Number,
   }),
   message: AppMessage,
 }).make({
-  init: ($) => ({
-    screen: "welcome" as const,
-    reader: initialReaderState,
-    spinnerFrame: 0,
-    columns: $.props.columns,
-  }),
+  init: ($) => {
+    const resume = $.props.resume;
+    if (resume === null) {
+      return $.set({
+        screen: "welcome" as const,
+        reader: initialReaderState,
+        translation: DEFAULT_TRANSLATION,
+        dimmed: null,
+        spinnerFrame: 0,
+        columns: $.props.columns,
+      });
+    }
+    const reader = resumeState(resume);
+    return $.set({
+      screen: "reader" as const,
+      reader,
+      translation: { id: resume.translationId, name: resume.translationName },
+      dimmed: null,
+      spinnerFrame: 0,
+      columns: $.props.columns,
+    }).run(FetchChapter.make({ ref: resume.ref, translationId: resume.translationId }));
+  },
   update: {
     PressedKeyOnWelcome: ($) => $.evolve({ screen: "reader" as const }),
     DispatchedReaderAction: ($, { action }) => {
       const prev = $.model.reader;
-      const next = readerReducer(prev, action);
-      return $.evolve({ reader: next, spinnerFrame: 0 }).run(...commandsFor(prev, next));
+      const next = withCurrentTranslation(prev, readerReducer(prev, action), $.model.translation);
+      return $.evolve({
+        reader: next,
+        translation: translationAfter(next, $.model.translation),
+        dimmed: dimmedAfter(prev, next, $.model.dimmed),
+        spinnerFrame: 0,
+      }).run(...commandsFor(prev, next));
     },
     SettledChapterFetch: ($, { action, translationId }) => {
       const prev = $.model.reader;
       if (isStaleResult(prev, action, translationId)) return $.model;
-      return $.evolve({ reader: readerReducer(prev, action) });
+      const next = readerReducer(prev, action);
+      return $.evolve({
+        reader: next,
+        translation: translationAfter(next, $.model.translation),
+        dimmed: dimmedAfter(prev, next, $.model.dimmed),
+      }).run(...commandsFor(prev, next));
     },
     TickedSpinner: ($) => $.evolve({ spinnerFrame: (n) => n + 1 }),
     ResizedTerminal: ($, { columns }) => $.evolve({ columns }),
@@ -93,8 +136,9 @@ export const App = OpenTui.component({
       ({ key, ctrl, meta }) => messageForKey(model.screen, model.reader, key, { ctrl, meta }),
       { preventDefault: true },
     ),
-    // The spinner ticks only while a chapter loads.
+    // The spinner ticks only while a chapter loads with nothing to show.
     model.reader.kind === "loading" &&
+      model.dimmed === null &&
       Subscription.make(
         "spinner",
         Stream.tick(Duration.millis(80)).pipe(Stream.map(() => AppMessage.TickedSpinner())),
@@ -104,5 +148,5 @@ export const App = OpenTui.component({
   view: (h, model) =>
     model.screen === "welcome"
       ? welcomeView(h)
-      : readerView(h, model.reader, model.spinnerFrame, boxWidthFor(model.columns)),
+      : readerView(h, model.reader, model.spinnerFrame, boxWidthFor(model.columns), model.dimmed),
 });

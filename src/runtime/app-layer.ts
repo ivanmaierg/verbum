@@ -15,6 +15,11 @@ import {
 import { makeMemoryCachedBibleRepository } from "@/api/memory-cached-bible-repository";
 import { BibleRepository } from "@/application/ports/bible-repository";
 import { Verbum, VerbumLayer } from "@/core/verbum";
+import {
+  jsonPreferencesStoreLayer,
+  memoryPreferencesStoreLayer,
+} from "@/api/json-preferences-store";
+import type { PreferencesStore } from "@/application/ports/preferences-store";
 
 // The cache directory: $VERBUM_CACHE_DIR, else the platform cache directory
 // (~/Library/Caches/verbum on macOS, $XDG_CACHE_HOME/verbum or ~/.cache/verbum
@@ -59,4 +64,24 @@ const adapters: Layer.Layer<BibleRepository | ChapterCache> = onDisk.pipe(
   Layer.provide(BunServices.layer),
 );
 
-export const AppLayer: Layer.Layer<Verbum> = VerbumLayer.pipe(Layer.provide(adapters));
+// Preferences: $VERBUM_CONFIG_DIR, else the platform config directory
+// (~/Library/Application Support/verbum on macOS, $XDG_CONFIG_HOME/verbum or
+// ~/.config/verbum on Linux). Without one, the session lasts this run only.
+const configDirectory = Effect.gen(function* () {
+  const override = yield* Config.option(Config.String("VERBUM_CONFIG_DIR"));
+  if (Option.isSome(override)) return override.value;
+  const dirs = yield* UserDirectories.UserDirectories;
+  return yield* dirs.config("verbum");
+});
+
+const preferences: Layer.Layer<PreferencesStore> = Layer.unwrap(
+  Effect.map(configDirectory, jsonPreferencesStoreLayer),
+).pipe(
+  Layer.catchCause(() => memoryPreferencesStoreLayer()),
+  Layer.provide(UserDirectories.layer),
+  Layer.provide(BunServices.layer),
+);
+
+export const AppLayer: Layer.Layer<Verbum> = VerbumLayer.pipe(
+  Layer.provide(Layer.merge(adapters, preferences)),
+);

@@ -3,22 +3,13 @@
 // them. The TypeScript types still come from the pure domain.
 
 import { Schema } from "effect";
-import type { BookId } from "@/domain/book-id";
 import type { Passage, Verse } from "@/domain/passage";
-import type { Reference } from "@/domain/reference";
 import { ParseError, RepoError, CacheError } from "@/domain/errors";
 
-// BookId is a branded string built only by makeBookId (R6); the Schema
-// checks the shape and keeps the brand.
-export const BookIdSchema = Schema.declare(
-  (u): u is BookId => typeof u === "string" && /^[1-3]?[A-Z]{2,3}$/.test(u),
-);
-
-export const ReferenceSchema: Schema.Codec<Reference> = Schema.Struct({
-  book: BookIdSchema,
-  chapter: Schema.Number,
-  verses: Schema.Struct({ start: Schema.Number, end: Schema.Number }),
-});
+export { BookIdSchema, ReferenceSchema } from "@/domain/schemas";
+// The saved reading session (preferences, ADR 0008).
+export { Session } from "@/application/ports/preferences-store";
+import { ReferenceSchema } from "@/domain/schemas";
 
 export const VerseSchema: Schema.Codec<Verse> = Schema.Struct({
   number: Schema.Number,

@@ -10,6 +10,7 @@ import { getChapter } from "@/application/get-chapter";
 import { pickVerseForDate } from "@/application/verse-pool";
 import { VERSE_POOL } from "@/application/verse-pool-data";
 import { ChapterCache } from "@/api/cached-bible-repository";
+import { PreferencesStore, type Session } from "@/application/ports/preferences-store";
 import { makeBookId } from "@/domain/book-id";
 import { chaptersForBook } from "@/domain/book-chapters";
 import { DEFAULT_TRANSLATION_ID, type Translation, type TranslationId } from "@/domain/translations";
@@ -31,6 +32,10 @@ export interface VerbumShape {
   readonly listTranslations: Effect.Effect<ReadonlyArray<Translation>, RepoError>;
   // The verse of the day for `date` (same date → same verse).
   readonly verseOfTheDay: (date: Date) => Effect.Effect<Passage, ParseError | RepoError>;
+  // The reading session to resume (Ivan, option B), and a way to save it.
+  // Saving never fails; a missing or unreadable session is undefined.
+  readonly lastSession: Effect.Effect<Session | undefined>;
+  readonly rememberSession: (session: Session) => Effect.Effect<void>;
   // Where the chapter cache lives, and a way to empty it.
   readonly cacheLocation: string;
   readonly clearCache: Effect.Effect<void, CacheError>;
@@ -41,6 +46,7 @@ export class Verbum extends Context.Service<Verbum, VerbumShape>()("verbum/Verbu
 export const makeVerbum = Effect.gen(function* () {
   const repo = yield* BibleRepository;
   const cache = yield* ChapterCache;
+  const preferences = yield* PreferencesStore;
   // Prefetch fibers belong to the core's scope: they end when the app ends.
   const scope = yield* Effect.scope;
   const withRepo = Effect.provideService(BibleRepository, repo);
@@ -83,11 +89,14 @@ export const makeVerbum = Effect.gen(function* () {
     readChapter,
     listTranslations: Effect.suspend(() => repo.getTranslations()),
     verseOfTheDay,
+    lastSession: preferences.loadSession,
+    rememberSession: preferences.saveSession,
     cacheLocation: cache.location,
     clearCache: cache.clear,
   } satisfies VerbumShape;
 });
 
-// Verbum.layer needs the repository and the cache; AppLayer provides both.
-export const VerbumLayer: Layer.Layer<Verbum, never, BibleRepository | ChapterCache> =
+// VerbumLayer needs the repository, the cache and the preferences store;
+// AppLayer provides them.
+export const VerbumLayer: Layer.Layer<Verbum, never, BibleRepository | ChapterCache | PreferencesStore> =
   Layer.effect(Verbum, makeVerbum);

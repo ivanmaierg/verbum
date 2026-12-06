@@ -6,7 +6,7 @@ import { describe, it, expect } from "bun:test";
 import { Effect, Layer } from "effect";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberSession } from "@/tui/app/fetch-chapter";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
@@ -20,7 +20,7 @@ const fetch = stubFetch((url) =>
       ? jsonResponse(fixtureJson)
       : jsonResponse({}, 404),
 );
-const appLayer = Layer.merge(FetchChapter.layer, FetchTranslations.layer).pipe(
+const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer).pipe(
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
@@ -32,7 +32,7 @@ const runApp = <A>(script: (app: Effect.Success<ReturnType<typeof mountApp>>) =>
     }).pipe(Effect.scoped, Effect.provide(appLayer)),
   );
 
-const mountApp = () => OpenTuiTest.mount(App, { columns: 100 }, { width: 100, height: 30 });
+const mountApp = () => OpenTuiTest.mount(App, { columns: 100, resume: null }, { width: 100, height: 30 });
 
 // Waits until the frame contains `text` (the fetch runs on a fiber); fails
 // with a clear message after ~2 s instead of returning a stale frame.

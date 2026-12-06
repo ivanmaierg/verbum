@@ -5,9 +5,9 @@
 
 import { Effect, Layer } from "effect";
 import { OpenTuiHost } from "@effect/ui-opentui";
-import type { Verbum } from "@/core/verbum";
+import { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberSession } from "@/tui/app/fetch-chapter";
 
 export const MIN_COLUMNS = 60;
 export const MIN_ROWS = 20;
@@ -36,10 +36,20 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
     return;
   }
 
+  // Reopen where the reader left off (Ivan, option B): read the saved
+  // session first; without one, the app starts on the welcome screen.
+  const program = Effect.gen(function* () {
+    const verbum = yield* Verbum;
+    const resume = (yield* verbum.lastSession) ?? null;
+    yield* OpenTuiHost.run(App, { columns: process.stdout.columns ?? MIN_COLUMNS, resume });
+  });
+
   await Effect.runPromise(
-    OpenTuiHost.run(App, { columns: process.stdout.columns ?? MIN_COLUMNS }).pipe(
+    program.pipe(
       Effect.provide(
-        Layer.merge(FetchChapter.layer, FetchTranslations.layer).pipe(Layer.provide(layer)),
+        Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer).pipe(
+          Layer.provideMerge(layer),
+        ),
       ),
     ),
   );

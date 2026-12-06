@@ -1,0 +1,125 @@
+// Why: Ivan's answers (2026-12-06), end to end on OpenTUI's test renderer:
+//   - reopen where the reader left off (last translation + position);
+//   - keep the current chapter visible and dimmed while the next one loads.
+
+import { describe, it, expect } from "bun:test";
+import { Deferred, Effect, Layer } from "effect";
+import { OpenTuiTest } from "@effect/ui-opentui/testing";
+import { App } from "@/tui/app/app";
+import { FetchChapter, FetchTranslations, RememberSession } from "@/tui/app/fetch-chapter";
+import { Verbum } from "@/core/verbum";
+import type { Session } from "@/core/protocol";
+import { memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
+import { stubRepositoryLayer, verbumOver, noCacheLayer } from "@/testing/stub-layers";
+import { SPINNER_FRAMES } from "@/cli/loading";
+
+const chapterText = (chapter: number) => `Chapter ${chapter} first verse text`;
+
+// A repository whose chapters say which chapter they are; `hold` keeps one
+// chapter waiting until the returned gate opens.
+const repoWith = (hold?: { chapter: number; gate: Deferred.Deferred<void> }) =>
+  stubRepositoryLayer((translationId, book, chapter) => {
+    const answer = Effect.succeed({
+      translationId,
+      book,
+      chapter,
+      verses: [1, 2, 3].map((n) => ({ number: n, text: n === 1 ? chapterText(chapter) : `verse ${n}` })),
+    });
+    return hold !== undefined && hold.chapter === chapter
+      ? Deferred.await(hold.gate).pipe(Effect.andThen(answer))
+      : answer;
+  });
+
+const commands = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer);
+
+const frameWith = (app: { render: Effect.Effect<string> }, text: string) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 50; i++) {
+      const frame = yield* app.render;
+      if (frame.includes(text)) return frame;
+      yield* Effect.sleep("20 millis");
+    }
+    const last = yield* app.render;
+    throw new Error(`timed out waiting for "${text}" in the frame:\n${last}`);
+  });
+
+const kjvJohn3v2: Session = {
+  ref: { book: "JHN" as import("@/domain/book-id").BookId, chapter: 3, verses: { start: 2, end: 2 } },
+  translationId: "KJV",
+  translationName: "King James Version",
+};
+
+describe("TUI session (Ivan, option B)", () => {
+  it("with a saved session the app skips the welcome screen and reopens there", async () => {
+    const frame = await Effect.runPromise(
+      Effect.gen(function* () {
+        const app = yield* OpenTuiTest.mount(App, { columns: 100, resume: kjvJohn3v2 }, { width: 100, height: 30 });
+        return yield* frameWith(app, chapterText(3));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(commands.pipe(Layer.provide(verbumOver(repoWith(), noCacheLayer, memoryPreferencesStoreLayer(kjvJohn3v2))))),
+      ),
+    );
+    expect(frame).not.toContain("any key to start");
+    expect(frame).toContain("JHN 3 — King James Version");
+    expect(frame).toMatch(/▶\s+2 verse 2/); // the cursor is on the saved verse
+  });
+
+  it("reading a chapter and moving the cursor saves the session", async () => {
+    const saved = await Effect.runPromise(
+      Effect.gen(function* () {
+        const app = yield* OpenTuiTest.mount(App, { columns: 100, resume: null }, { width: 100, height: 30 });
+        yield* app.pressKey("x");
+        yield* app.settle;
+        yield* app.typeText("john 3");
+        yield* app.pressEnter;
+        yield* frameWith(app, chapterText(3));
+        yield* app.pressArrow("down");
+        yield* app.settle;
+        yield* Effect.sleep("50 millis");
+        const verbum = yield* Verbum;
+        return yield* verbum.lastSession;
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(commands.pipe(Layer.provideMerge(verbumOver(repoWith())))),
+      ),
+    );
+    expect(saved).toEqual({
+      ref: { book: "JHN" as import("@/domain/book-id").BookId, chapter: 3, verses: { start: 2, end: 2 } },
+      translationId: "BSB",
+      translationName: "Berean Standard Bible",
+    });
+  });
+});
+
+describe("TUI loading (Ivan: keep the chapter visible and dimmed, no spinner jump)", () => {
+  it("while the next chapter loads, the current page stays on screen and no spinner shows", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        return yield* Effect.gen(function* () {
+          const app = yield* OpenTuiTest.mount(App, { columns: 100, resume: null }, { width: 100, height: 30 });
+          yield* app.pressKey("x");
+          yield* app.settle;
+          yield* app.typeText("john 3");
+          yield* app.pressEnter;
+          yield* frameWith(app, chapterText(3));
+          yield* app.pressKey("n"); // chapter 4 waits at the gate
+          yield* Effect.sleep("60 millis");
+          const whileLoading = yield* app.render;
+          yield* Deferred.succeed(gate, undefined);
+          const after = yield* frameWith(app, chapterText(4));
+          return { whileLoading, after };
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(commands.pipe(Layer.provide(verbumOver(repoWith({ chapter: 4, gate }))))),
+        );
+      }),
+    );
+    expect(result.whileLoading).toContain(chapterText(3));
+    expect(result.whileLoading).toContain("JHN 4"); // the title already names the target
+    for (const frame of SPINNER_FRAMES) expect(result.whileLoading).not.toContain(frame);
+    expect(result.after).toContain(chapterText(4));
+    expect(result.after).not.toContain(chapterText(3));
+  });
+});

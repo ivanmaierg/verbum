@@ -7,6 +7,7 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import type { ReaderAction, ReaderState } from "@/tui/reader/reader-reducer";
+import type { DimmedPage } from "@/tui/app/session";
 
 const isObjectWith =
   (key: string) =>
@@ -15,6 +16,10 @@ const isObjectWith =
 
 export const ReaderStateSchema = Schema.declare(
   (u): u is ReaderState => isObjectWith("kind")(u),
+);
+
+export const DimmedPageSchema = Schema.declare(
+  (u): u is DimmedPage => isObjectWith("passage")(u),
 );
 
 export const ReaderActionSchema = Schema.declare(
