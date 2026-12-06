@@ -1,8 +1,11 @@
 import { describe, it, expect } from "bun:test";
-import { Effect, Layer, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { Verbum, type VerbumShape } from "@/core/verbum";
 import { PassageSchema, ReferenceSchema } from "@/core/protocol";
-import { ChapterCache } from "@/api/cached-bible-repository";
+import { ChapterCache, makeCachedBibleRepository } from "@/api/cached-bible-repository";
+import { makeMemoryCachedBibleRepository } from "@/api/memory-cached-bible-repository";
+import { BibleRepository, type BibleRepositoryShape } from "@/application/ports/bible-repository";
+import { KeyValueStore } from "effect/persistence";
 import { pickVerseForDate } from "@/application/verse-pool";
 import { VERSE_POOL } from "@/application/verse-pool-data";
 import { makeBookId } from "@/domain/book-id";
@@ -98,5 +101,105 @@ describe("protocol Schemas", () => {
   it("PassageSchema accepts a passage the core returns", async () => {
     const passage = await withVerbum((v) => v.readPassage(john3(16)));
     expect(Schema.is(PassageSchema)(passage)).toBe(true);
+  });
+});
+
+describe("Verbum prefetch (plan §11: instant n / p)", () => {
+  // A repository that records every chapter it is asked for.
+  function recordingRepo(fail?: (chapter: number) => boolean) {
+    const asked: string[] = [];
+    const layer = stubRepositoryLayer((translationId, b, chapter) =>
+      Effect.suspend(() => {
+        asked.push(`${b} ${chapter}`);
+        return fail?.(chapter)
+          ? Effect.fail(NetworkError.make({ message: "down" }))
+          : Effect.succeed({ translationId, book: b, chapter, verses: [{ number: 1, text: "x" }] });
+      }),
+    );
+    return { asked, layer };
+  }
+
+  // Reads with the core, then waits (up to 1 s) until `expected` were asked.
+  const readAndSettle = (
+    rec: ReturnType<typeof recordingRepo>,
+    read: (v: VerbumShape) => Effect.Effect<unknown, unknown>,
+    expected: number,
+  ) =>
+    withVerbum(
+      (v) =>
+        Effect.gen(function* () {
+          yield* Effect.ignore(read(v));
+          for (let i = 0; i < 100 && rec.asked.length < expected; i++) yield* Effect.sleep("10 millis");
+          // Settle a little longer, so a stray extra lookup would show up too.
+          yield* Effect.sleep("50 millis");
+          return [...rec.asked].sort();
+        }),
+      verbumOver(rec.layer),
+    );
+
+  it("readChapter warms the chapters before and after", async () => {
+    const rec = recordingRepo();
+    const asked = await readAndSettle(rec, (v) => v.readChapter(john3(16)), 3);
+    expect(asked).toEqual(["JHN 2", "JHN 3", "JHN 4"]);
+  });
+
+  it("stays inside the book: Genesis 1 warms only Genesis 2; Revelation 22 only 21", async () => {
+    const gen = recordingRepo();
+    expect(
+      await readAndSettle(gen, (v) => v.readChapter({ book: book("GEN"), chapter: 1, verses: { start: 1, end: 1 } }), 2),
+    ).toEqual(["GEN 1", "GEN 2"]);
+    const rev = recordingRepo();
+    expect(
+      await readAndSettle(rev, (v) => v.readChapter({ book: book("REV"), chapter: 22, verses: { start: 1, end: 1 } }), 2),
+    ).toEqual(["REV 21", "REV 22"]);
+  });
+
+  it("a failing prefetch does not fail the read", async () => {
+    const rec = recordingRepo((chapter) => chapter !== 3);
+    const passage = await withVerbum((v) => v.readChapter(john3(16)), verbumOver(rec.layer));
+    expect(passage.reference).toEqual(john3(16));
+  });
+
+  it("readPassage (one-shot CLI reads) does not prefetch", async () => {
+    const rec = recordingRepo();
+    const asked = await readAndSettle(rec, (v) => v.readPassage(john3(16)), 1);
+    expect(asked).toEqual(["JHN 3"]);
+  });
+});
+
+describe("wired read chain: memory → disk → network, with prefetch", () => {
+  it("a key press during the neighbor prefetch shares its single network lookup", async () => {
+    const networkAsked = await Effect.runPromise(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        const asked: number[] = [];
+        // The network answers chapter 3 at once and holds chapter 4 until the gate opens.
+        const network: BibleRepositoryShape = {
+          getChapter: (translationId, b, chapter) =>
+            Effect.suspend(() => {
+              asked.push(chapter);
+              const answer = Effect.succeed({ translationId, book: b, chapter, verses: [{ number: 1, text: "x" }] });
+              return chapter === 4 ? Deferred.await(gate).pipe(Effect.andThen(answer)) : answer;
+            }),
+        };
+        const chain = Layer.effect(
+          BibleRepository,
+          makeCachedBibleRepository(network).pipe(Effect.flatMap(makeMemoryCachedBibleRepository)),
+        ).pipe(Layer.provide(KeyValueStore.layerMemory));
+
+        return yield* Effect.gen(function* () {
+          const v = yield* Verbum;
+          yield* v.readChapter(john3(1)); // warms 2 and 4; 4 waits at the gate
+          yield* Effect.sleep("20 millis");
+          const press = yield* Effect.forkChild(v.readChapter({ ...john3(1), chapter: 4 })); // "n"
+          yield* Effect.sleep("20 millis");
+          yield* Deferred.succeed(gate, undefined);
+          yield* Fiber.join(press);
+          yield* Effect.sleep("50 millis");
+          return asked.filter((c) => c === 4).length;
+        }).pipe(Effect.provide(verbumOver(chain)));
+      }),
+    );
+    expect(networkAsked).toBe(1);
   });
 });

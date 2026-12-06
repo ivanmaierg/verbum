@@ -11,6 +11,8 @@ import { pickVerseForDate } from "@/application/verse-pool";
 import { VERSE_POOL } from "@/application/verse-pool-data";
 import { ChapterCache } from "@/api/cached-bible-repository";
 import { makeBookId } from "@/domain/book-id";
+import { chaptersForBook } from "@/domain/book-chapters";
+import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
 import type { CacheError, ParseError, RepoError } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
 import type { Reference } from "@/domain/reference";
@@ -18,7 +20,9 @@ import type { Reference } from "@/domain/reference";
 export interface VerbumShape {
   // The verses `ref` asks for (a verse, a range, or a whole chapter).
   readonly readPassage: (ref: Reference) => Effect.Effect<Passage, RepoError>;
-  // The whole chapter that holds `ref`, whatever its verse range.
+  // The whole chapter that holds `ref`, whatever its verse range. It also
+  // warms the chapters before and after in the background (plan §11: instant
+  // n / p), so a reader that pages through a book rarely waits.
   readonly readChapter: (ref: Reference) => Effect.Effect<Passage, RepoError>;
   // The verse of the day for `date` (same date → same verse).
   readonly verseOfTheDay: (date: Date) => Effect.Effect<Passage, ParseError | RepoError>;
@@ -32,10 +36,26 @@ export class Verbum extends Context.Service<Verbum, VerbumShape>()("verbum/Verbu
 export const makeVerbum = Effect.gen(function* () {
   const repo = yield* BibleRepository;
   const cache = yield* ChapterCache;
+  // Prefetch fibers belong to the core's scope: they end when the app ends.
+  const scope = yield* Effect.scope;
   const withRepo = Effect.provideService(BibleRepository, repo);
 
+  // prefetchNeighbors — warm chapter − 1 and + 1 (inside the book) through the
+  // repository chain (memory → disk → network). Fire and forget: errors are
+  // ignored, the caller never waits.
+  const prefetchNeighbors = (ref: Reference) => {
+    const last = chaptersForBook(ref.book);
+    const neighbors = [ref.chapter - 1, ref.chapter + 1].filter((c) => c >= 1 && c <= last);
+    return Effect.forEach(
+      neighbors,
+      (chapter) => Effect.ignore(repo.getChapter(DEFAULT_TRANSLATION_ID, ref.book, chapter)),
+      { concurrency: "unbounded", discard: true },
+    ).pipe(Effect.forkIn(scope), Effect.asVoid);
+  };
+
   const readPassage = (ref: Reference) => getPassage(ref).pipe(withRepo);
-  const readChapter = (ref: Reference) => getChapter(ref).pipe(withRepo);
+  const readChapter = (ref: Reference) =>
+    getChapter(ref).pipe(withRepo, Effect.tap(() => prefetchNeighbors(ref)));
 
   const verseOfTheDay = (date: Date) =>
     Effect.gen(function* () {
