@@ -1,43 +1,26 @@
-// Why: the use case owns slicing (not the adapter) because the adapter port
-// only takes (translationId, book, chapter) — it never sees the Reference —
-// so slicing by verse range must happen here where Reference is in scope — ADR-DESIGN-1.
+// Why: the use case owns slicing (not the adapter) because the port only takes
+// (translationId, book, chapter) — it never sees the Reference — so slicing by
+// verse range must happen here where Reference is in scope — ADR-DESIGN-1.
 
-import type { Result } from "@/domain/result";
+import { Effect } from "effect";
 import type { Reference } from "@/domain/reference";
 import type { Passage } from "@/domain/passage";
-import type { AppError } from "@/domain/errors";
-import type { BibleRepository } from "@/application/ports/bible-repository";
+import { VerseNotFound, type RepoError } from "@/domain/errors";
+import { BibleRepository } from "@/application/ports/bible-repository";
 import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
 
-export async function getPassage(
-  repo: BibleRepository,
+export const getPassage = (
   ref: Reference,
-): Promise<Result<Passage, AppError>> {
-  // 1. Fetch the whole chapter via the port.
-  const chapterResult = await repo.getChapter(
-    DEFAULT_TRANSLATION_ID,
-    ref.book,
-    ref.chapter,
-  );
+): Effect.Effect<Passage, RepoError, BibleRepository> =>
+  Effect.gen(function* () {
+    const repo = yield* BibleRepository;
+    const chapter = yield* repo.getChapter(DEFAULT_TRANSLATION_ID, ref.book, ref.chapter);
 
-  // RepoError propagates unchanged — R12.
-  if (!chapterResult.ok) return chapterResult;
+    // Inclusive verse range; filter by verse.number (not array index) so
+    // non-contiguous numbering works.
+    const { start, end } = ref.verses;
+    const sliced = chapter.verses.filter((v) => v.number >= start && v.number <= end);
 
-  // 2. Slice by inclusive verse range (v1: start === end for single-verse refs).
-  // Filtering by verse.number (not array index) handles non-contiguous numbering.
-  const { start, end } = ref.verses;
-  const sliced = chapterResult.value.verses.filter(
-    (v) => v.number >= start && v.number <= end,
-  );
-
-  // 3. Empty slice → verse_not_found (Q-bonus, ADR-DESIGN-2).
-  if (sliced.length === 0) {
-    return { ok: false, error: { kind: "verse_not_found" } };
-  }
-
-  // 4. Wrap in a Passage and return.
-  return {
-    ok: true,
-    value: { reference: ref, verses: sliced },
-  };
-}
+    if (sliced.length === 0) return yield* Effect.fail(VerseNotFound.make({}));
+    return { reference: ref, verses: sliced };
+  });

@@ -29,7 +29,7 @@ const PASSAGE_PLAIN = "For God so loved the world.";
 const parseErr: ParseError = { kind: "unknown_book", input: "foo" };
 const PARSE_ERR_PLAIN = `Error: unknown book "foo". Try a book name like "john" or "genesis".`;
 
-const repoErr: RepoError = { kind: "network", message: "ECONNREFUSED" };
+const repoErr: RepoError = { _tag: "NetworkError", message: "ECONNREFUSED" };
 const REPO_ERR_PLAIN = "Error: network failure — ECONNREFUSED";
 
 // --- Env restore helpers ---

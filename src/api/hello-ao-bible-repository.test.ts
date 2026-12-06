@@ -1,8 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
-import { createHelloAoBibleRepository } from "@/api/hello-ao-bible-repository";
-import { RawChapterResponseSchema } from "@/api/schemas";
+import { describe, it, expect } from "bun:test";
+import { Effect, Layer, Schema } from "effect";
+import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
+import { RawChapterResponseSchema, RawVerseSchema } from "@/api/schemas";
+import { BibleRepository } from "@/application/ports/bible-repository";
 import { makeBookId } from "@/domain/book-id";
 import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
+import type { RepoError } from "@/domain/errors";
+import type { Chapter } from "@/domain/passage";
+import { jsonResponse, stubFetch } from "@/testing/stub-layers";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 
 const bsb = DEFAULT_TRANSLATION_ID;
@@ -12,86 +17,79 @@ const jhn = (() => {
   return r.value;
 })();
 
-// Stub fetch so tests never hit the network.
-function stubFetch(response: { ok: boolean; status?: number; json?: () => Promise<unknown> }) {
-  const original = globalThis.fetch;
-  // @ts-expect-error — replacing fetch with a stub for testing
-  globalThis.fetch = async () => ({
-    ok: response.ok,
-    status: response.status ?? (response.ok ? 200 : 500),
-    json: response.json ?? (async () => ({})),
-  });
-  return () => { globalThis.fetch = original; };
+// Runs repo.getChapter(BSB, JHN, 3) against a stub fetch; returns the outcome
+// and the URLs the adapter requested.
+async function fetchJohn3(respond: (url: string) => Response | Promise<Response>) {
+  const fetch = stubFetch(respond);
+  const layer = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+  const outcome = await Effect.runPromise(
+    Effect.gen(function* () {
+      const repo = yield* BibleRepository;
+      return yield* repo.getChapter(bsb, jhn, 3);
+    }).pipe(
+      Effect.match({
+        onFailure: (error: RepoError) => ({ ok: false as const, error }),
+        onSuccess: (value: Chapter) => ({ ok: true as const, value }),
+      }),
+      Effect.provide(layer),
+    ),
+  );
+  return { outcome, requested: fetch.requested };
 }
 
 describe("RawChapterResponseSchema", () => {
-  it("accepts the recorded john-3-bsb fixture — T-12 verify", () => {
-    const result = RawChapterResponseSchema.safeParse(fixtureJson);
-    expect(result.success).toBe(true);
+  it("accepts the recorded john-3-bsb fixture", () => {
+    expect(Schema.is(RawChapterResponseSchema)(fixtureJson)).toBe(true);
   });
 
-  it("fixture contains verse 16 with non-empty content", () => {
-    const parsed = RawChapterResponseSchema.parse(fixtureJson);
-    const verse16 = parsed.chapter.content.find(
-      (item) => "number" in item && item.number === 16,
-    );
+  it("fixture contains verse 16 as a well-formed verse", () => {
+    const parsed = Schema.decodeUnknownSync(RawChapterResponseSchema)(fixtureJson);
+    const verse16 = parsed.chapter.content
+      .filter(Schema.is(RawVerseSchema))
+      .find((v) => v.number === 16);
     expect(verse16).toBeDefined();
   });
 });
 
-describe("createHelloAoBibleRepository", () => {
+describe("HelloAoBibleRepositoryLayer", () => {
   describe("happy path", () => {
-    let restore: () => void;
-
-    beforeEach(() => {
-      restore = stubFetch({
-        ok: true,
-        json: async () => fixtureJson,
-      });
+    it("requests the chapter URL for (translation, book, chapter)", async () => {
+      const { requested } = await fetchJohn3(() => jsonResponse(fixtureJson));
+      expect(requested).toEqual(["https://bible.helloao.org/api/BSB/JHN/3.json"]);
     });
 
-    afterEach(() => restore());
-
     it("returns Chapter with non-empty verses", async () => {
-      const repo = createHelloAoBibleRepository();
-      const result = await repo.getChapter(bsb, jhn, 3);
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
-      expect(result.value.verses.length).toBeGreaterThan(0);
+      const { outcome } = await fetchJohn3(() => jsonResponse(fixtureJson));
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) return;
+      expect(outcome.value.verses.length).toBeGreaterThan(0);
     });
 
     it("verse 16 has non-empty text with 'loved'", async () => {
-      const repo = createHelloAoBibleRepository();
-      const result = await repo.getChapter(bsb, jhn, 3);
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
-      const v16 = result.value.verses.find((v) => v.number === 16);
+      const { outcome } = await fetchJohn3(() => jsonResponse(fixtureJson));
+      if (!outcome.ok) throw new Error("expected success");
+      const v16 = outcome.value.verses.find((v) => v.number === 16);
       expect(v16).toBeDefined();
       expect(v16!.text).toContain("loved");
     });
 
-    it("toVerseText strips { noteId } objects — only string segments joined", async () => {
-      const repo = createHelloAoBibleRepository();
-      const result = await repo.getChapter(bsb, jhn, 3);
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
+    it("strips { noteId } objects — only text segments joined", async () => {
+      const { outcome } = await fetchJohn3(() => jsonResponse(fixtureJson));
+      if (!outcome.ok) throw new Error("expected success");
       // verse 16 in the BSB fixture has a noteId:17 between text segments.
-      // The joined text must be a plain string with no JSON-like artifacts.
-      const v16 = result.value.verses.find((v) => v.number === 16);
+      const v16 = outcome.value.verses.find((v) => v.number === 16);
       expect(v16!.text).not.toContain("noteId");
       expect(typeof v16!.text).toBe("string");
     });
 
     it("keeps verses whose content uses { text, wordsOfJesus } items (red-letter verses)", async () => {
-      const repo = createHelloAoBibleRepository();
-      const result = await repo.getChapter(bsb, jhn, 3);
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
+      const { outcome } = await fetchJohn3(() => jsonResponse(fixtureJson));
+      if (!outcome.ok) throw new Error("expected success");
       // John 3 has 36 verses; 3, 5, 10, 12, 16 and 19 carry wordsOfJesus items.
-      expect(result.value.verses.map((v) => v.number)).toEqual(
+      expect(outcome.value.verses.map((v) => v.number)).toEqual(
         Array.from({ length: 36 }, (_, i) => i + 1),
       );
-      const v16 = result.value.verses.find((v) => v.number === 16);
+      const v16 = outcome.value.verses.find((v) => v.number === 16);
       expect(v16!.text).toBe(
         "For God so loved the world that He gave His one and only Son, that everyone who believes in Him shall not perish but have eternal life.",
       );
@@ -99,36 +97,30 @@ describe("createHelloAoBibleRepository", () => {
   });
 
   describe("error paths", () => {
-    it("returns schema_mismatch when fetch returns {}", async () => {
-      const restore = stubFetch({ ok: true, json: async () => ({}) });
-      const repo = createHelloAoBibleRepository();
-      const result = await repo.getChapter(bsb, jhn, 3);
-      restore();
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error.kind).toBe("schema_mismatch");
+    it("fails with SchemaMismatch when the body is {}", async () => {
+      const { outcome } = await fetchJohn3(() => jsonResponse({}));
+      expect(outcome.ok).toBe(false);
+      if (outcome.ok) return;
+      expect(outcome.error._tag).toBe("SchemaMismatch");
     });
 
-    it("returns chapter_not_found on HTTP 404", async () => {
-      const restore = stubFetch({ ok: false, status: 404 });
-      const repo = createHelloAoBibleRepository();
-      const result = await repo.getChapter(bsb, jhn, 3);
-      restore();
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error.kind).toBe("chapter_not_found");
+    it("fails with ChapterNotFound on HTTP 404", async () => {
+      const { outcome } = await fetchJohn3(() => jsonResponse({}, 404));
+      expect(outcome).toEqual({ ok: false, error: { _tag: "ChapterNotFound", chapter: 3 } });
     });
 
-    it("returns network error when fetch throws", async () => {
-      const original = globalThis.fetch;
-      // @ts-expect-error — injecting a throwing stub
-      globalThis.fetch = async () => { throw new Error("Connection refused"); };
-      const repo = createHelloAoBibleRepository();
-      const result = await repo.getChapter(bsb, jhn, 3);
-      globalThis.fetch = original;
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error.kind).toBe("network");
+    it("fails with NetworkError on HTTP 500", async () => {
+      const { outcome } = await fetchJohn3(() => jsonResponse({}, 500));
+      expect(outcome).toEqual({ ok: false, error: { _tag: "NetworkError", message: "HTTP 500" } });
+    });
+
+    it("fails with NetworkError when fetch throws", async () => {
+      const { outcome } = await fetchJohn3(() => {
+        throw new Error("Connection refused");
+      });
+      expect(outcome.ok).toBe(false);
+      if (outcome.ok) return;
+      expect(outcome.error._tag).toBe("NetworkError");
     });
   });
 });

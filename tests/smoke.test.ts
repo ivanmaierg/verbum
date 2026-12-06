@@ -2,26 +2,22 @@
 // stub so no real HTTP hits CI — REQ-13. The compiled-binary CI step (T-18)
 // is the only place real HTTP runs.
 
-import { describe, it, expect, beforeAll, afterAll } from "bun:test";
+import { describe, it, expect } from "bun:test";
+import { Layer } from "effect";
 import { getPassage } from "@/application/get-passage";
-import { createHelloAoBibleRepository } from "@/api/hello-ao-bible-repository";
+import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { parseReference } from "@/domain/reference";
 import { renderPassage, renderParseError } from "@/cli/render";
+import { runAsResult } from "@/runtime/run-as-result";
+import { jsonResponse, stubFetch } from "@/testing/stub-layers";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 
-// The real adapter over a fetch stub that serves the recorded fixture — no real
-// HTTP, and the adapter's own content flattening is what gets exercised.
-const fixtureRepo = createHelloAoBibleRepository();
-const originalFetch = globalThis.fetch;
-
-beforeAll(() => {
-  // @ts-expect-error — replacing fetch with a fixture-backed stub
-  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => fixtureJson });
-});
-
-afterAll(() => {
-  globalThis.fetch = originalFetch;
-});
+// The real adapter over a fetch stub (provided through a Layer, no global
+// patch) that serves the recorded fixture only for the John 3 URL.
+const fetch = stubFetch((url) =>
+  url.endsWith("/BSB/JHN/3.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404),
+);
+const fixtureLayer = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
 
 describe("smoke — john 3:16 happy path", () => {
   it("getPassage returns ok:true with verse text containing 'loved'", async () => {
@@ -29,7 +25,7 @@ describe("smoke — john 3:16 happy path", () => {
     expect(refResult.ok).toBe(true);
     if (!refResult.ok) return;
 
-    const passageResult = await getPassage(fixtureRepo, refResult.value);
+    const passageResult = await runAsResult(getPassage(refResult.value), fixtureLayer);
     expect(passageResult.ok).toBe(true);
     if (!passageResult.ok) return;
 

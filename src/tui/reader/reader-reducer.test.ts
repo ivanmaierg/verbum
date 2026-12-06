@@ -18,7 +18,7 @@ const mockPassage: Passage = {
   verses: [{ number: 16, text: "For God so loved the world..." }],
 };
 
-const networkError: RepoError = { kind: "network", message: "unreachable" };
+const networkError: RepoError = { _tag: "NetworkError", message: "unreachable" };
 
 function makePassage(count: number): Passage {
   return {

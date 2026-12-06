@@ -92,7 +92,7 @@ describe("bottomTitleFor", () => {
     const state: ReaderState = {
       kind: "network-error",
       ref: johnRef,
-      reason: { kind: "network", message: "unreachable" },
+      reason: { _tag: "NetworkError", message: "unreachable" },
     };
     expect(typeof bottomTitleFor(state)).toBe("string");
   });

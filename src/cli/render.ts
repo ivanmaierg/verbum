@@ -2,7 +2,7 @@
 // same error unions with colors and layout — ADR-DESIGN-3. Domain stays pure.
 // All functions are pure (string → string); no IO in this file.
 
-import type { ParseError, RepoError } from "@/domain/errors";
+import { RepoError, type ParseError } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
 import { error, isColorEnabled } from "./ansi";
 
@@ -28,26 +28,15 @@ function formatParseError(err: ParseError): string {
   }
 }
 
-function formatRepoError(err: RepoError): string {
-  switch (err.kind) {
-    case "network":
-      return `Error: network failure — ${err.message}`;
-    case "schema_mismatch":
-      return `Error: unexpected API response — ${err.details}`;
-    case "translation_not_found":
-      return `Error: translation "${err.id}" not found.`;
-    case "book_not_found":
-      return `Error: book "${err.id}" not found in this translation.`;
-    case "chapter_not_found":
-      return `Error: chapter ${err.chapter} not found.`;
-    case "verse_not_found":
-      return "Error: verse not found in this chapter.";
-    default: {
-      const _exhaustive: never = err;
-      throw new Error(`Unhandled RepoError kind: ${JSON.stringify(_exhaustive)}`);
-    }
-  }
-}
+// RepoError.match is exhaustive: a new variant is a compile error here — R5.
+const formatRepoError = RepoError.match({
+  NetworkError: (err) => `Error: network failure — ${err.message}`,
+  SchemaMismatch: (err) => `Error: unexpected API response — ${err.details}`,
+  TranslationNotFound: (err) => `Error: translation "${err.id}" not found.`,
+  BookNotFound: (err) => `Error: book "${err.id}" not found in this translation.`,
+  ChapterNotFound: (err) => `Error: chapter ${err.chapter} not found.`,
+  VerseNotFound: () => "Error: verse not found in this chapter.",
+});
 
 export function renderParseError(err: ParseError): string {
   return error(formatParseError(err), isColorEnabled(process.stderr));
