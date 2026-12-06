@@ -80,15 +80,31 @@ export const makeJsonPreferencesStore = (directory: string) =>
 
     // Writes a temporary file next to preferences.json, then renames it over
     // the file (R4-001): a crash mid-write leaves the old file whole.
-    const writeAtomically = (prefs: RawFile) => {
-      const temporary = path.join(directory, `${PREFERENCES_FILE}.${process.pid}.${crypto.randomUUID()}.tmp`);
-      return fs.makeDirectory(directory, { recursive: true }).pipe(
-        Effect.andThen(fs.writeFileString(temporary, JSON.stringify(prefs, null, 2) + "\n")),
-        Effect.andThen(fs.rename(temporary, file)),
-        Effect.tapError(() => Effect.ignore(fs.remove(temporary))),
-        Effect.mapError((error) => PreferencesError.make({ message: `cannot write ${file}: ${error.message}` })),
-      );
-    };
+    // A symlinked preferences.json (for example into a dotfiles repository)
+    // stays a link: the save resolves the real path, writes the temporary
+    // file next to it and renames over it. The file keeps its permission
+    // bits (review of PR #32: R1-001, R4-001, R3-001). A new file gets the
+    // default mode.
+    const existingTarget = fs.realPath(file).pipe(
+      Effect.flatMap((target) => Effect.map(fs.stat(target), (info) => ({ target, mode: info.mode & 0o7777 }))),
+      Effect.option,
+    );
+
+    const writeAtomically = (prefs: RawFile) =>
+      Effect.gen(function* () {
+        yield* fs.makeDirectory(directory, { recursive: true });
+        const existing = Option.getOrUndefined(yield* existingTarget);
+        const target = existing?.target ?? file;
+        const temporary = path.join(
+          path.dirname(target),
+          `${path.basename(target)}.${process.pid}.${crypto.randomUUID()}.tmp`,
+        );
+        yield* fs.writeFileString(temporary, JSON.stringify(prefs, null, 2) + "\n").pipe(
+          Effect.andThen(existing === undefined ? Effect.void : fs.chmod(temporary, existing.mode)),
+          Effect.andThen(fs.rename(temporary, target)),
+          Effect.tapError(() => Effect.ignore(fs.remove(temporary))),
+        );
+      }).pipe(Effect.mapError((error) => PreferencesError.make({ message: `cannot write ${file}: ${error.message}` })));
 
     // A save re-reads the file inside the lock and applies one change to it
     // (R4-003): another verbum process that saved in the meantime keeps its

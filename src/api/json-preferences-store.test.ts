@@ -1,11 +1,25 @@
 import { describe, it, expect, afterAll } from "bun:test";
 import { Effect } from "effect";
 import { BunServices } from "@effect/platform-bun";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PREFERENCES_FILE, makeJsonPreferencesStore } from "@/api/json-preferences-store";
 import type { Session } from "@/application/ports/preferences-store";
+
+const runsAsRoot = process.getuid?.() === 0;
 
 const root = mkdtempSync(join(tmpdir(), "verbum-prefs-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -144,7 +158,9 @@ describe("JSON preferences store (ADR 0008)", () => {
   // Rule 2 (R3-002, R4-001): only a missing file reads as empty. A file that
   // exists but cannot be read is never overwritten; the save fails with
   // PreferencesError instead.
-  it("a file that cannot be read is not overwritten: the save fails with PreferencesError", async () => {
+  // chmod 000 does not stop root from reading (R3-002): the test is skipped
+  // under uid 0, as in some containerized CI.
+  it.skipIf(runsAsRoot)("a file that cannot be read is not overwritten: the save fails with PreferencesError", async () => {
     const dir = join(root, "unreadable");
     await withStore(dir, (store) => Effect.andThen(store.saveSession(session), addFavorites(store, ["KJV"])));
     const file = join(dir, PREFERENCES_FILE);
@@ -161,6 +177,34 @@ describe("JSON preferences store (ADR 0008)", () => {
       chmodSync(file, 0o644);
     }
     expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  // R1-001, R4-001, R3-001: the atomic save must not cut a symlinked
+  // preferences.json (for example into a dotfiles repository). It writes
+  // next to the link's target and renames over the target.
+  it("a symlinked preferences.json stays a link; the save reaches its target", async () => {
+    const dir = join(root, "symlinked");
+    const dotfiles = join(root, "dotfiles");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(dotfiles, { recursive: true });
+    const target = join(dotfiles, "verbum-preferences.json");
+    writeFileSync(target, JSON.stringify({ version: 1, favorites: ["KJV"] }));
+    const link = join(dir, PREFERENCES_FILE);
+    symlinkSync(target, link);
+    await withStore(dir, (store) => store.saveSession(session));
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 1, favorites: ["KJV"], session });
+    expect(readdirSync(dotfiles)).toEqual(["verbum-preferences.json"]);
+    expect(readdirSync(dir)).toEqual([PREFERENCES_FILE]);
+  });
+
+  it("a save keeps the file's permission bits", async () => {
+    const dir = join(root, "mode");
+    await withStore(dir, (store) => store.saveSession(session));
+    const file = join(dir, PREFERENCES_FILE);
+    chmodSync(file, 0o600);
+    await withStore(dir, (store) => addFavorites(store, ["KJV"]));
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   // Rule 4, second half (R4-001): the file is replaced in one step (a
