@@ -1,5 +1,6 @@
-// Why: the daily verse pool lives in the CLI layer because it is configuration
-// data, not a domain concept (the proposal explicitly rejected a VersePool port).
+// Why: the daily verse pool is configuration data, not a domain concept (the
+// proposal explicitly rejected a VersePool port). It sits next to the picker
+// so the core's verseOfTheDay can use it.
 // Each entry is a USFM string + chapter + verse; the pool size is 365 (I1) so
 // no verse repeats within a year. Curation style: devotional / comfort canon
 // — Psalms-heavy with cornerstone NT verses (John 3:16, Rom 8:28, Phil 4:6-7,

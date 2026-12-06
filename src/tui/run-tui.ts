@@ -5,7 +5,7 @@
 
 import { Effect, Layer } from "effect";
 import { OpenTuiHost } from "@effect/ui-opentui";
-import type { BibleRepository } from "@/application/ports/bible-repository";
+import type { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
 import { FetchChapter } from "@/tui/app/fetch-chapter";
 
@@ -29,7 +29,7 @@ export function terminalProblem(stdout: {
   return null;
 }
 
-export async function runTui(layer: Layer.Layer<BibleRepository>): Promise<void> {
+export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
   const problem = terminalProblem(process.stdout);
   if (problem !== null) {
     process.stderr.write(problem + "\n");

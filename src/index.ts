@@ -14,5 +14,5 @@ if (argv.length === 0) {
 }
 
 const { run } = await import("./cli/run");
-const exitCode = await run(argv);
+const exitCode = await run(argv, AppLayer);
 process.exit(exitCode);
