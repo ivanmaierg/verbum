@@ -100,3 +100,64 @@ describe("protocol Schemas", () => {
     expect(Schema.is(PassageSchema)(passage)).toBe(true);
   });
 });
+
+describe("Verbum prefetch (plan §11: instant n / p)", () => {
+  // A repository that records every chapter it is asked for.
+  function recordingRepo(fail?: (chapter: number) => boolean) {
+    const asked: string[] = [];
+    const layer = stubRepositoryLayer((translationId, b, chapter) =>
+      Effect.suspend(() => {
+        asked.push(`${b} ${chapter}`);
+        return fail?.(chapter)
+          ? Effect.fail(NetworkError.make({ message: "down" }))
+          : Effect.succeed({ translationId, book: b, chapter, verses: [{ number: 1, text: "x" }] });
+      }),
+    );
+    return { asked, layer };
+  }
+
+  // Reads with the core, then waits (up to 1 s) until `expected` were asked.
+  const readAndSettle = (
+    rec: ReturnType<typeof recordingRepo>,
+    read: (v: VerbumShape) => Effect.Effect<unknown, unknown>,
+    expected: number,
+  ) =>
+    withVerbum(
+      (v) =>
+        Effect.gen(function* () {
+          yield* Effect.ignore(read(v));
+          for (let i = 0; i < 100 && rec.asked.length < expected; i++) yield* Effect.sleep("10 millis");
+          return [...rec.asked].sort();
+        }),
+      verbumOver(rec.layer),
+    );
+
+  it("readChapter warms the chapters before and after", async () => {
+    const rec = recordingRepo();
+    const asked = await readAndSettle(rec, (v) => v.readChapter(john3(16)), 3);
+    expect(asked).toEqual(["JHN 2", "JHN 3", "JHN 4"]);
+  });
+
+  it("stays inside the book: Genesis 1 warms only Genesis 2; Revelation 22 only 21", async () => {
+    const gen = recordingRepo();
+    expect(
+      await readAndSettle(gen, (v) => v.readChapter({ book: book("GEN"), chapter: 1, verses: { start: 1, end: 1 } }), 2),
+    ).toEqual(["GEN 1", "GEN 2"]);
+    const rev = recordingRepo();
+    expect(
+      await readAndSettle(rev, (v) => v.readChapter({ book: book("REV"), chapter: 22, verses: { start: 1, end: 1 } }), 2),
+    ).toEqual(["REV 21", "REV 22"]);
+  });
+
+  it("a failing prefetch does not fail the read", async () => {
+    const rec = recordingRepo((chapter) => chapter !== 3);
+    const passage = await withVerbum((v) => v.readChapter(john3(16)), verbumOver(rec.layer));
+    expect(passage.reference).toEqual(john3(16));
+  });
+
+  it("readPassage (one-shot CLI reads) does not prefetch", async () => {
+    const rec = recordingRepo();
+    const asked = await readAndSettle(rec, (v) => v.readPassage(john3(16)), 3);
+    expect(asked).toEqual(["JHN 3"]);
+  });
+});

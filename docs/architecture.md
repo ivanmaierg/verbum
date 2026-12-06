@@ -40,11 +40,15 @@ Since the Effect port (ADR 0011, plan §11) the drivers reach the inside through
                       ▲ implements ports
 ┌─────────────────────┴────────────────────────────────┐
 │ INFRASTRUCTURE (driven adapters)            src/api  │
-│   HelloAoBibleRepository (HttpClient + Schema)       │
+│   reads: memory → disk → network                     │
+│   MemoryCachedBibleRepository (Effect Cache, 200)    │
 │   CachedBibleRepository (KeyValueStore on disk)      │
+│   HelloAoBibleRepository (HttpClient + Schema)       │
 └──────────────────────────────────────────────────────┘
   src/runtime (AppLayer) wires it all; only src/index.ts imports it.
 ```
+
+**Instant navigation (plan §11):** `Verbum.readChapter` warms the chapters before and after in the background (inside the book), so `n` / `p` in the TUI usually find the chapter in memory. One-shot CLI reads do not prefetch.
 
 **Import rule (house rule 15):** `src/cli` and `src/tui` import `@/core` and the pure `@/domain`, never `@/application`, `@/api` or `@/runtime`. `src/core/import-rule.test.ts` enforces it.
 

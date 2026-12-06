@@ -12,6 +12,7 @@ import {
   makeCachedBibleRepository,
   makeChapterCache,
 } from "@/api/cached-bible-repository";
+import { makeMemoryCachedBibleRepository } from "@/api/memory-cached-bible-repository";
 import { BibleRepository } from "@/application/ports/bible-repository";
 import { Verbum, VerbumLayer } from "@/core/verbum";
 
@@ -25,12 +26,16 @@ const cacheDirectory = Effect.gen(function* () {
   return yield* dirs.cache("verbum");
 });
 
-// The repository and the cache handle over one KeyValueStore.
+// The repository chain and the cache handle over one KeyValueStore.
 const servicesAt = (location: string) =>
   Layer.merge(
     Layer.effect(
       BibleRepository,
-      Effect.flatMap(makeHelloAoBibleRepository, makeCachedBibleRepository),
+      // memory → disk → network (plan §11)
+      makeHelloAoBibleRepository.pipe(
+        Effect.flatMap(makeCachedBibleRepository),
+        Effect.flatMap(makeMemoryCachedBibleRepository),
+      ),
     ),
     Layer.effect(ChapterCache, makeChapterCache(location)),
   );
