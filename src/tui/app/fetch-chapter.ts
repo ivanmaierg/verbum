@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect";
 import { makeTranslationId } from "@/domain/translations";
 import { Command, Component } from "effect/ui";
 import { Session } from "@/core/protocol";
+import type { PreferencesError } from "@/domain/errors";
 import { Verbum } from "@/core/verbum";
 import { AppMessage, ReferenceSchema } from "@/tui/app/messages";
 
@@ -53,6 +54,17 @@ export class FetchTranslations extends Command.Service<FetchTranslations>()(
   );
 }
 
+// A save that fails (PreferencesError) is not worth an error on screen, but
+// it leaves a debug log entry (R4-002), which VERBUM_DEBUG_LOG writes to a
+// file (run-tui.ts).
+const traceFailedSave =
+  (what: string) =>
+  <A, R>(save: Effect.Effect<A, PreferencesError, R>): Effect.Effect<void, never, R> =>
+    save.pipe(
+      Effect.asVoid,
+      Effect.catch((error) => Effect.logDebug(`${what} not saved`, error)),
+    );
+
 // RememberSession — save where the reader is (Ivan, option B). Never fails.
 export class RememberSession extends Command.Service<RememberSession>()("verbum/RememberSession", {
   args: { session: Session },
@@ -62,8 +74,8 @@ export class RememberSession extends Command.Service<RememberSession>()("verbum/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const verbum = yield* Verbum;
-      // A save that fails (PreferencesError) is not worth an error on screen.
-      return ({ session }) => verbum.rememberSession(session).pipe(Effect.ignore, Effect.as(Component.noop));
+      return ({ session }) =>
+        verbum.rememberSession(session).pipe(traceFailedSave("session"), Effect.as(Component.noop));
     }),
   );
 }
@@ -82,7 +94,7 @@ export class RememberFavorites extends Command.Service<RememberFavorites>()("ver
       return ({ translationId, favorite }) =>
         verbum
           .setFavoriteTranslation(makeTranslationId(translationId), favorite)
-          .pipe(Effect.ignore, Effect.as(Component.noop));
+          .pipe(traceFailedSave("favorite"), Effect.as(Component.noop));
     }),
   );
 }
