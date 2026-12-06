@@ -1,32 +1,24 @@
 // Why: the Effect UI component needs Schemas for its Model and messages. The
-// reader's state and actions are already plain, well-typed data owned by the
-// pure readerReducer, so they are declared as opaque Schemas here instead of
-// being described a second time field by field (follow-up: full Schemas if
-// the message log or devtools need to encode them).
+// reader's state and actions have full Schemas (reader-state.ts), so every
+// message and every Model value encodes to JSON for the message log, replay
+// and devtools.
 
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
-import type { ReaderAction, ReaderState } from "@/tui/reader/reader-reducer";
-import type { DimmedPage } from "@/tui/app/session";
+import { PassageSchema } from "@/core/protocol";
+import { ReaderActionSchema } from "@/tui/reader/reader-state";
 
-const isObjectWith =
-  (key: string) =>
-  (u: unknown): boolean =>
-    typeof u === "object" && u !== null && key in u;
-
-export const ReaderStateSchema = Schema.declare(
-  (u): u is ReaderState => isObjectWith("kind")(u),
-);
-
-export const DimmedPageSchema = Schema.declare(
-  (u): u is DimmedPage => isObjectWith("passage")(u),
-);
-
-export const ReaderActionSchema = Schema.declare(
-  (u): u is ReaderAction => isObjectWith("type")(u),
-);
-
+export { ReaderActionSchema, ReaderStateSchema } from "@/tui/reader/reader-state";
 export { ReferenceSchema } from "@/core/protocol";
+
+// The page shown dimmed while the next chapter loads.
+export const DimmedPageSchema = Schema.Struct({
+  passage: PassageSchema,
+  cursorIndex: Schema.Number,
+  pageStartIndex: Schema.Number,
+});
+
+export type DimmedPage = typeof DimmedPageSchema.Type;
 
 // Messages are facts, past tense, verb first (Effect UI naming).
 export const AppMessage = UiSchema.TaggedEnum({
