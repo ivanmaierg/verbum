@@ -4,6 +4,9 @@
 
 import { ParseError, RepoError } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
+import type { Reference } from "@/domain/reference";
+import { displayNameFor } from "@/domain/book-suggestions";
+import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
 import { error, isColorEnabled } from "./ansi";
 
 // formatParseError / formatRepoError return plain text; the public wrappers
@@ -41,4 +44,40 @@ export function renderPassage(passage: Passage): string {
   const _enabled = isColorEnabled(process.stdout);
   void _enabled;
   return passage.verses.map((v) => v.text).join("\n");
+}
+
+export type OutputFormat = "text" | "json" | "markdown";
+
+// formatReference — "John 3:16", "John 3:16-18", or "John 3" for a whole
+// chapter (parseReference encodes that as end = MAX_SAFE_INTEGER).
+export function formatReference(ref: Reference): string {
+  const head = `${displayNameFor(ref.book)} ${ref.chapter}`;
+  const { start, end } = ref.verses;
+  if (end === Number.MAX_SAFE_INTEGER) return head;
+  return start === end ? `${head}:${start}` : `${head}:${start}-${end}`;
+}
+
+// renderPassageAs — the --format output. `text` is renderPassage unchanged.
+// The translation is the default one until translations are selectable.
+export function renderPassageAs(passage: Passage, format: OutputFormat): string {
+  const label = formatReference(passage.reference);
+  switch (format) {
+    case "text":
+      return renderPassage(passage);
+    case "json":
+      return JSON.stringify({
+        reference: label,
+        translation: DEFAULT_TRANSLATION_ID,
+        book: passage.reference.book,
+        chapter: passage.reference.chapter,
+        verses: passage.verses.map((v) => ({ number: v.number, text: v.text })),
+      });
+    case "markdown": {
+      const numbered = passage.verses.length > 1;
+      const lines = passage.verses.map((v) =>
+        numbered ? `> **${v.number}** ${v.text}` : `> ${v.text}`,
+      );
+      return [...lines, ">", `> — ${label} (${DEFAULT_TRANSLATION_ID})`].join("\n");
+    }
+  }
 }

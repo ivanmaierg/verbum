@@ -31,6 +31,12 @@ const DISPLAY_NAMES: Map<string, string> = (() => {
   return result;
 })();
 
+// displayNameFor — the human name of a book ("John", "1 John"); falls back
+// to the USFM id for an id the alias table does not know.
+export function displayNameFor(book: string): string {
+  return DISPLAY_NAMES.get(book) ?? book;
+}
+
 function isSubsequence(alias: string, q: string): boolean {
   let qi = 0;
   for (let ai = 0; ai < alias.length && qi < q.length; ai++) {

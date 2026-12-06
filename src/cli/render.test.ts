@@ -2,7 +2,13 @@
 // Pre-change baselines captured before render.ts edits to lock I10/I11/I12 invariants.
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { renderPassage, renderParseError, renderRepoError } from "./render";
+import {
+  formatReference,
+  renderPassage,
+  renderPassageAs,
+  renderParseError,
+  renderRepoError,
+} from "./render";
 import type { ParseError, RepoError } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
 import type { Reference } from "@/domain/reference";
@@ -121,5 +127,60 @@ describe("renderRepoError — color enabled (S10)", () => {
 
   it("wraps output in ANSI 31 red with default-fg close (\\x1b[31m...\\x1b[39m)", () => {
     expect(renderRepoError(repoErr)).toBe(`\x1b[31m${REPO_ERR_PLAIN}\x1b[39m`);
+  });
+});
+
+// --- formatReference / renderPassageAs (--format) ---
+
+describe("formatReference", () => {
+  it("single verse → 'John 3:16'", () => {
+    expect(formatReference(johnRef)).toBe("John 3:16");
+  });
+
+  it("verse range → 'John 3:16-18'", () => {
+    expect(formatReference({ ...johnRef, verses: { start: 16, end: 18 } })).toBe("John 3:16-18");
+  });
+
+  it("whole chapter → 'John 3'", () => {
+    expect(formatReference({ ...johnRef, verses: { start: 1, end: Number.MAX_SAFE_INTEGER } })).toBe("John 3");
+  });
+});
+
+describe("renderPassageAs", () => {
+  const twoVerses: Passage = {
+    reference: { ...johnRef, verses: { start: 16, end: 17 } },
+    verses: [
+      { number: 16, text: "For God so loved the world." },
+      { number: 17, text: "For God did not send His Son." },
+    ],
+  };
+
+  it("text is the same output as renderPassage", () => {
+    expect(renderPassageAs(passage, "text")).toBe(renderPassage(passage));
+  });
+
+  it("json carries reference label, translation, book, chapter and verses", () => {
+    expect(JSON.parse(renderPassageAs(twoVerses, "json"))).toEqual({
+      reference: "John 3:16-17",
+      translation: "BSB",
+      book: "JHN",
+      chapter: 3,
+      verses: [
+        { number: 16, text: "For God so loved the world." },
+        { number: 17, text: "For God did not send His Son." },
+      ],
+    });
+  });
+
+  it("markdown quotes a single verse and cites the reference", () => {
+    expect(renderPassageAs(passage, "markdown")).toBe(
+      "> For God so loved the world.\n>\n> — John 3:16 (BSB)",
+    );
+  });
+
+  it("markdown numbers the verses when there is more than one", () => {
+    expect(renderPassageAs(twoVerses, "markdown")).toBe(
+      "> **16** For God so loved the world.\n> **17** For God did not send His Son.\n>\n> — John 3:16-17 (BSB)",
+    );
   });
 });

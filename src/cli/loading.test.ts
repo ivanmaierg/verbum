@@ -3,6 +3,7 @@
 // process.env is mutated and restored via beforeEach/afterEach per ansi.test.ts convention.
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { Effect } from "effect";
 import { withLoading, isSpinnerEnabled, SPINNER_FRAMES } from "./loading";
 
 // Fake-stream factory — returns a WriteStream-like object and captures all writes.
@@ -95,23 +96,26 @@ describe("isSpinnerEnabled — truth table", () => {
 // ─── Group 2: No-op when spinner is disabled ──────────────────────────────────
 
 describe("withLoading — no-op when isTTY=false", () => {
-  it("T-NOOP-1 isTTY=false, fn returns 42 → no writes, result 42", async () => {
+  it("T-NOOP-1 isTTY=false, effect succeeds with 42 → no writes, result 42", async () => {
     const { stream, writes } = fakeStream(false);
     let callCount = 0;
-    const result = await withLoading(stream, async () => {
-      callCount++;
-      return 42;
-    }, { interval: 1_000_000 });
+    const result = await Effect.runPromise(
+      Effect.sync(() => {
+        callCount++;
+        return 42;
+      }).pipe(withLoading(stream, { interval: 1_000_000 })),
+    );
     expect(result).toBe(42);
     expect(writes).toHaveLength(0);
     expect(callCount).toBe(1);
   });
 
-  it("T-NOOP-2 isTTY=false, fn returns Result shape → passes through unchanged", async () => {
+  it("T-NOOP-2 isTTY=false, effect fails → same error, no writes", async () => {
     const { stream, writes } = fakeStream(false);
-    const value = { ok: true as const, value: "verse" };
-    const result = await withLoading(stream, async () => value, { interval: 1_000_000 });
-    expect(result).toBe(value);
+    const error = await Effect.runPromise(
+      Effect.fail("boom" as const).pipe(withLoading(stream, { interval: 1_000_000 }), Effect.flip),
+    );
+    expect(error).toBe("boom");
     expect(writes).toHaveLength(0);
   });
 });
@@ -119,9 +123,11 @@ describe("withLoading — no-op when isTTY=false", () => {
 // ─── Group 3: TTY-true — renders frames and cleans up ────────────────────────
 
 describe("withLoading — TTY=true renders spinner and cleans up", () => {
-  it("T-TTY-1 interval=1_000_000 → first write is \\r⠋, last write is cleanup, result 7", async () => {
+  it("T-TTY-1 interval=1_000_000 → first write is \r⠋, last write is cleanup, result 7", async () => {
     const { stream, writes } = fakeStream(true);
-    const result = await withLoading(stream, async () => 7, { interval: 1_000_000 });
+    const result = await Effect.runPromise(
+      Effect.succeed(7).pipe(withLoading(stream, { interval: 1_000_000 })),
+    );
     expect(result).toBe(7);
     // First write: initial frame before interval starts
     expect(writes[0]).toBe("\r⠋"); // \r + first Braille frame
@@ -129,12 +135,12 @@ describe("withLoading — TTY=true renders spinner and cleans up", () => {
     expect(writes[writes.length - 1]).toBe("\r \r");
   });
 
-  it("T-TTY-2 interval=1, fn awaits microtask → cleanup is still the last write", async () => {
+  it("T-TTY-2 interval=1, effect waits 5ms → cleanup is still the last write", async () => {
     const { stream, writes } = fakeStream(true);
-    await withLoading(
-      stream,
-      () => new Promise<void>((resolve) => setTimeout(resolve, 5)),
-      { interval: 1 },
+    await Effect.runPromise(
+      Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5))).pipe(
+        withLoading(stream, { interval: 1 }),
+      ),
     );
     expect(writes[writes.length - 1]).toBe("\r \r");
     // At least the initial frame + at least one interval tick + cleanup
@@ -142,15 +148,15 @@ describe("withLoading — TTY=true renders spinner and cleans up", () => {
   });
 });
 
-// ─── Group 4: Rejection — cleanup still fires ────────────────────────────────
+// ─── Group 4: Failure — cleanup still fires ──────────────────────────────────
 
-describe("withLoading — rejection propagates after cleanup", () => {
-  it("T-REJECT-1 isTTY=true, fn rejects → rejects with same error, cleanup is last write", async () => {
+describe("withLoading — failure propagates after cleanup", () => {
+  it("T-REJECT-1 isTTY=true, effect fails → same error, cleanup is last write", async () => {
     const { stream, writes } = fakeStream(true);
-    const err = new Error("nope");
-    await expect(
-      withLoading(stream, () => Promise.reject(err), { interval: 1_000_000 }),
-    ).rejects.toThrow("nope");
+    const error = await Effect.runPromise(
+      Effect.fail("nope" as const).pipe(withLoading(stream, { interval: 1_000_000 }), Effect.flip),
+    );
+    expect(error).toBe("nope");
     expect(writes[writes.length - 1]).toBe("\r \r");
   });
 });

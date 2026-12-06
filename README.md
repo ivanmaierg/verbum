@@ -15,10 +15,15 @@ A TUI + CLI Bible reader. Built on **Hexagonal (Ports & Adapters)** with a **Scr
 ## Two modes, one binary
 
 ```bash
-verbum                  # launch the full TUI
-verbum john 3:16        # one-shot CLI — print passage and exit
-verbum john 3:16 --format json
+verbum                            # launch the full TUI
+verbum john 3:16                  # one-shot CLI — print passage and exit
+verbum john 3                     # a whole chapter
+verbum john 3:16 --format json    # text (default), json or markdown
+verbum vod                        # verse of the day (also takes --format)
+verbum --help                     # usage; --version, --completions zsh, …
 ```
+
+Exit codes: `0` success, `1` the passage could not be fetched (network, missing verse or chapter), `2` usage error (bad reference or bad flag).
 
 Both modes call the same use cases. Only the presentation layer differs.
 
