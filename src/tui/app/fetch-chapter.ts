@@ -4,7 +4,8 @@
 
 import { Effect, Schema } from "effect";
 import { makeTranslationId } from "@/domain/translations";
-import { Command } from "effect/ui";
+import { Command, Component } from "effect/ui";
+import { Session } from "@/core/protocol";
 import { Verbum } from "@/core/verbum";
 import { AppMessage, ReferenceSchema } from "@/tui/app/messages";
 
@@ -47,6 +48,18 @@ export class FetchTranslations extends Command.Service<FetchTranslations>()(
               AppMessage.DispatchedReaderAction({ action: { type: "TranslationFetchFailed" } }),
           }),
         );
+    }),
+  );
+}
+
+// RememberSession — save where the reader is (Ivan, option B). Never fails.
+export class RememberSession extends Command.Service<RememberSession>()("verbum/RememberSession", {
+  args: { session: Session },
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const verbum = yield* Verbum;
+      return ({ session }) => verbum.rememberSession(session).pipe(Effect.as(Component.noop));
     }),
   );
 }

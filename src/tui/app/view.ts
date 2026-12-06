@@ -24,6 +24,7 @@ import {
   wordWrap,
 } from "@/tui/reader/reader-text";
 import { AppMessage } from "@/tui/app/messages";
+import type { DimmedPage } from "@/tui/app/session";
 
 type H = OpenTui.H<AppMessage>;
 
@@ -168,8 +169,12 @@ const loadedBody = (
   cursorIndex: number,
   pageStartIndex: number,
   boxWidth: number,
+  // dim: the page is the previous chapter, kept on screen while the next one
+  // loads (Ivan, 2026-12-06): everything dim, no cursor accent.
+  dim = false,
 ) => {
   const wrapWidth = Math.max(20, boxWidth - 2 - PREFIX_LEN);
+  const accent = (on: boolean) => (dim ? { attributes: DIM } : on ? { fg: ACCENT_HEX } : {});
   return h.box.style({ flexDirection: "column", paddingTop: 1, paddingBottom: 1 }).children(
     ...pageVerses.flatMap((v, i) => {
       const focused = pageStartIndex + i === cursorIndex;
@@ -178,7 +183,7 @@ const loadedBody = (
           ...(lineIdx === 0
             ? [
                 h.span
-                  .style(focused ? { fg: ACCENT_HEX } : { attributes: DIM })
+                  .style(focused && !dim ? { fg: ACCENT_HEX } : { attributes: DIM })
                   .children(focused ? "▶" : " "),
                 h.span.style({ attributes: DIM }).children(` ${String(v.number).padStart(2)} `),
               ]
@@ -192,11 +197,22 @@ const loadedBody = (
   );
 };
 
-const readerBody = (h: H, state: ReaderState, frame: number, boxWidth: number) => {
+const readerBody = (
+  h: H,
+  state: ReaderState,
+  frame: number,
+  boxWidth: number,
+  dimmed: DimmedPage | null,
+) => {
   switch (state.kind) {
     case "awaiting":
       return paletteBody(h, state);
     case "loading":
+      if (dimmed !== null) {
+        const { passage, cursorIndex, pageStartIndex } = dimmed;
+        const pageVerses = passage.verses.slice(pageStartIndex, pageStartIndex + VERSES_PER_PAGE);
+        return loadedBody(h, pageVerses, cursorIndex, pageStartIndex, boxWidth, true);
+      }
       return dimText(h, `  ${SPINNER_FRAMES[frame % SPINNER_FRAMES.length]} loading…`);
     case "network-error":
       return h.text.children(
@@ -220,7 +236,13 @@ const readerBody = (h: H, state: ReaderState, frame: number, boxWidth: number) =
   }
 };
 
-export function readerView(h: H, state: ReaderState, frame: number, boxWidth: number) {
+export function readerView(
+  h: H,
+  state: ReaderState,
+  frame: number,
+  boxWidth: number,
+  dimmed: DimmedPage | null = null,
+) {
   return h.box
     .style({ flexDirection: "column", alignItems: "center", flexGrow: 1, paddingTop: 1 })
     .children(
@@ -232,6 +254,6 @@ export function readerView(h: H, state: ReaderState, frame: number, boxWidth: nu
           bottomTitle: bottomTitleFor(state),
           width: boxWidth,
         })
-        .children(readerBody(h, state, frame, boxWidth)),
+        .children(readerBody(h, state, frame, boxWidth, dimmed)),
     );
 }
