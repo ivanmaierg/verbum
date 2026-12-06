@@ -2,14 +2,14 @@
 // Layer, so no real HTTP hits CI. A fixed date makes the verse deterministic.
 
 import { describe, it, expect } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { run } from "@/cli/run";
-import { VERSE_POOL } from "@/cli/verse-pool-data";
+import { VERSE_POOL } from "@/application/verse-pool-data";
 import { pickVerseForDate } from "@/application/verse-pool";
 import type { Chapter } from "@/domain/passage";
 import { makeTranslationId } from "@/domain/translations";
 import { NetworkError } from "@/domain/errors";
-import { failingRepositoryLayer, noCacheLayer, stubRepositoryLayer } from "@/testing/stub-layers";
+import { failingRepositoryLayer, stubRepositoryLayer, verbumOver } from "@/testing/stub-layers";
 import { captureOutput } from "@/testing/capture-output";
 
 // A repository whose verse text names (book, chapter, verse), so the test can
@@ -28,10 +28,9 @@ const stubRepoOnly = stubRepositoryLayer((_translation, book, chapter) => {
   } satisfies Chapter);
 });
 
-const stubRepo = Layer.merge(stubRepoOnly, noCacheLayer);
-const failingRepo = Layer.merge(
+const stubRepo = verbumOver(stubRepoOnly);
+const failingRepo = verbumOver(
   failingRepositoryLayer(NetworkError.make({ message: "simulated failure" })),
-  noCacheLayer,
 );
 
 describe("smoke — verbum vod exit-1 path (repo failure)", () => {

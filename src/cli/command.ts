@@ -5,15 +5,12 @@
 
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { getPassage } from "@/application/get-passage";
-import { pickVerseForDate } from "@/application/verse-pool";
-import { makeBookId } from "@/domain/book-id";
-import { parseReference, type Reference } from "@/domain/reference";
+import type { Passage } from "@/domain/passage";
+import { parseReference } from "@/domain/reference";
 import type { Result } from "@/domain/result";
 import { renderPassageAs, type OutputFormat } from "@/cli/render";
 import { withLoading } from "@/cli/loading";
-import { VERSE_POOL } from "@/cli/verse-pool-data";
-import { ChapterCache } from "@/api/cached-bible-repository";
+import { Verbum } from "@/core/verbum";
 
 const format = Flag.ChoiceWithValue("format", [
   ["text", "text"],
@@ -32,9 +29,10 @@ const reference = Argument.String("reference").pipe(
 const fromResult = <A, E>(result: Result<A, E>): Effect.Effect<A, E> =>
   result.ok ? Effect.succeed(result.value) : Effect.fail(result.error);
 
-// printPassage — fetch with a spinner on stderr (TTY only), print to stdout.
-const printPassage = (ref: Reference, outputFormat: OutputFormat) =>
-  getPassage(ref).pipe(
+// printPassage — run a core read with a spinner on stderr (TTY only), print
+// the passage to stdout.
+const printPassage = <E, R>(read: Effect.Effect<Passage, E, R>, outputFormat: OutputFormat) =>
+  read.pipe(
     withLoading(process.stderr),
     Effect.flatMap((passage) =>
       Effect.sync(() => {
@@ -47,22 +45,17 @@ const printPassage = (ref: Reference, outputFormat: OutputFormat) =>
 export const makeVerbumCommand = (now: () => Date) => {
   const vod = Command.make("vod", { format }, (config) =>
     Effect.gen(function* () {
-      const entry = pickVerseForDate(now(), VERSE_POOL);
-      // A typo in the pool data lands here as an UnknownBook ParseError.
-      const book = yield* fromResult(makeBookId(entry.usfm));
-      yield* printPassage(
-        { book, chapter: entry.chapter, verses: { start: entry.verse, end: entry.verse } },
-        config.format,
-      );
+      const verbum = yield* Verbum;
+      yield* printPassage(verbum.verseOfTheDay(now()), config.format);
     }),
   ).pipe(Command.withDescription("Print the verse of the day."));
 
   const cacheClear = Command.make("clear", {}, () =>
     Effect.gen(function* () {
-      const cache = yield* ChapterCache;
-      yield* cache.clear;
+      const verbum = yield* Verbum;
+      yield* verbum.clearCache;
       yield* Effect.sync(() => {
-        process.stdout.write(`Cleared the chapter cache (${cache.location}).\n`);
+        process.stdout.write(`Cleared the chapter cache (${verbum.cacheLocation}).\n`);
       });
     }),
   ).pipe(Command.withDescription("Delete every cached chapter."));
@@ -75,7 +68,8 @@ export const makeVerbumCommand = (now: () => Date) => {
   return Command.make("verbum", { reference, format }, (config) =>
     Effect.gen(function* () {
       const ref = yield* fromResult(parseReference(config.reference.join(" ").trim()));
-      yield* printPassage(ref, config.format);
+      const verbum = yield* Verbum;
+      yield* printPassage(verbum.readPassage(ref), config.format);
     }),
   ).pipe(
     Command.withDescription(

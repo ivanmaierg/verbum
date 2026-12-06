@@ -1,5 +1,6 @@
-// Why: one place builds the production Layer, so the CLI and the TUI share the
-// same services: the helloao adapter behind the on-disk chapter cache.
+// Why: the composition root. It builds the core (Verbum) over the helloao
+// adapter behind the on-disk chapter cache, so the CLI and the TUI drive the
+// same core. Only src/index.ts imports this module.
 
 import { Config, Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -12,6 +13,7 @@ import {
   makeChapterCache,
 } from "@/api/cached-bible-repository";
 import { BibleRepository } from "@/application/ports/bible-repository";
+import { Verbum, VerbumLayer } from "@/core/verbum";
 
 // The cache directory: $VERBUM_CACHE_DIR, else the platform cache directory
 // (~/Library/Caches/verbum on macOS, $XDG_CACHE_HOME/verbum or ~/.cache/verbum
@@ -45,9 +47,11 @@ const inMemory = servicesAt("memory (the cache directory is not usable)").pipe(
   Layer.provide(KeyValueStore.layerMemory),
 );
 
-export const AppLayer: Layer.Layer<BibleRepository | ChapterCache> = onDisk.pipe(
+const adapters: Layer.Layer<BibleRepository | ChapterCache> = onDisk.pipe(
   Layer.catchCause(() => inMemory),
   Layer.provide(FetchHttpClient.layer),
   Layer.provide(UserDirectories.layer),
   Layer.provide(BunServices.layer),
 );
+
+export const AppLayer: Layer.Layer<Verbum> = VerbumLayer.pipe(Layer.provide(adapters));

@@ -8,14 +8,14 @@ import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
 import { FetchChapter } from "@/tui/app/fetch-chapter";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
-import { jsonResponse, stubFetch } from "@/testing/stub-layers";
+import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 
 const fetch = stubFetch((url) =>
   url.endsWith("/BSB/JHN/3.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404),
 );
 const appLayer = FetchChapter.layer.pipe(
-  Layer.provide(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer))),
+  Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
 const runApp = <A>(script: (app: Effect.Success<ReturnType<typeof mountApp>>) => Effect.Effect<A>) =>

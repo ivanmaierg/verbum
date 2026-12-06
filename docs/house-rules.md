@@ -498,6 +498,10 @@ This rule applies to source files. ADRs, house-rules, and openspec markdown are 
 
 ---
 
+## Rule 15 — Clients drive verbum through the core API
+
+`src/cli` and `src/tui` import `@/core` (the `Verbum` service and protocol Schemas) and the pure `@/domain`. They never import `@/application` (use cases), `@/api` (adapters) or `@/runtime` (wiring). Only `src/index.ts`, the composition root, imports `@/runtime`. `src/core/import-rule.test.ts` fails the build on a violation. Why: every client stays a thin adapter, so a new one (MCP server, web) reuses the core unchanged (plan §11, ADR 0011).
+
 ## How to apply these rules
 
 In code review, comments cite a rule by number:
