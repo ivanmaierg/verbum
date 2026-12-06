@@ -96,6 +96,45 @@ describe("JSON preferences store (ADR 0008)", () => {
     expect(await withStore(dir, (store) => store.loadFavorites)).toEqual([]);
   });
 
+  // Rule 1 (review of PR #31, R3-001 and R4-002): each key decodes on its
+  // own, so one bad key never discards the other.
+  it("a bad favorites value keeps the session; a session save keeps the favorites value as it is", async () => {
+    const dir = join(root, "bad-favorites-key");
+    await withStore(dir, (store) => store.saveSession(session));
+    writeFileSync(join(dir, PREFERENCES_FILE), JSON.stringify({ version: 1, session, favorites: "KJV" }));
+    expect(await withStore(dir, (store) => store.loadSession)).toEqual(session);
+    expect(await withStore(dir, (store) => store.loadFavorites)).toEqual([]);
+    await withStore(dir, (store) => store.saveSession({ ...session, translationId: "BSB" }));
+    expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8"))).toEqual({
+      version: 1,
+      session: { ...session, translationId: "BSB" },
+      favorites: "KJV",
+    });
+  });
+
+  it("a bad session keeps the favorites; a favorites save keeps the session value as it is", async () => {
+    const dir = join(root, "bad-session-key");
+    const badSession = { ref: { book: "JHN" }, translationId: 7 };
+    await withStore(dir, (store) => store.saveFavorites(["KJV"]));
+    writeFileSync(join(dir, PREFERENCES_FILE), JSON.stringify({ version: 1, session: badSession, favorites: ["KJV"] }));
+    expect(await withStore(dir, (store) => store.loadSession)).toBeUndefined();
+    expect(await withStore(dir, (store) => store.loadFavorites)).toEqual(["KJV"]);
+    await withStore(dir, (store) => store.saveFavorites(["KJV", "WEB"]));
+    expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8"))).toEqual({
+      version: 1,
+      session: badSession,
+      favorites: ["KJV", "WEB"],
+    });
+  });
+
+  // R3-004: a favorite id must be a non-empty string; other entries are dropped.
+  it("favorites that are not translation ids are dropped, the rest load", async () => {
+    const dir = join(root, "bad-favorite-ids");
+    await withStore(dir, (store) => store.saveFavorites(["KJV"]));
+    writeFileSync(join(dir, PREFERENCES_FILE), JSON.stringify({ version: 1, favorites: ["KJV", 7, "", null, "WEB"] }));
+    expect(await withStore(dir, (store) => store.loadFavorites)).toEqual(["KJV", "WEB"]);
+  });
+
   it("a directory that cannot be written never fails the save", async () => {
     const blocker = join(root, "blocker");
     writeFileSync(blocker, "a file where the directory should be");

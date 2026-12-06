@@ -4,8 +4,9 @@
 // Writing never fails the caller. The store is separate from the chapter
 // cache, so `verbum cache clear` does not forget where you were.
 
-import { Effect, Layer, Ref, Schema, Semaphore } from "effect";
+import { Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
 import { FileSystem, Path } from "effect";
+import { TranslationIdSchema } from "@/domain/schemas";
 import {
   PreferencesStore,
   Session,
@@ -14,17 +15,33 @@ import {
 
 export const PREFERENCES_FILE = "preferences.json";
 
-// Version 1. Both keys are optional: a file from before favorites has only
-// `session`, and a reader can favorite a translation before any session.
-const PreferencesFile = Schema.Struct({
-  version: Schema.Literal(1),
-  session: Schema.optionalKey(Session),
-  favorites: Schema.optionalKey(Schema.Array(Schema.String)),
-});
-type PreferencesFile = typeof PreferencesFile.Type;
+// Version 1: { version: 1, session?, favorites? }. Both keys are optional: a
+// file from before favorites has only `session`, and a reader can favorite a
+// translation before any session.
+//
+// Each key decodes on its own (review of PR #31): a bad `favorites` value
+// does not lose the session, and the other way round. A save replaces only
+// its own key and writes every other key back as it was read.
+type RawFile = { readonly version: 1; readonly [key: string]: unknown };
 
-const decodeFile = Schema.decodeUnknownEffect(PreferencesFile);
-const EMPTY: PreferencesFile = { version: 1 };
+const EMPTY: RawFile = { version: 1 };
+
+// The parsed JSON, when it is a version-1 object; anything else (corrupt
+// JSON, another shape, another version) reads as an empty file, and the
+// next save replaces it.
+const toRawFile = (json: unknown): RawFile =>
+  typeof json === "object" && json !== null && !Array.isArray(json) && (json as RawFile).version === 1
+    ? (json as RawFile)
+    : EMPTY;
+
+const decodeSession = Schema.decodeUnknownOption(Session);
+const isTranslationId = Schema.is(TranslationIdSchema);
+
+const sessionOf = (file: RawFile): Session | undefined => Option.getOrUndefined(decodeSession(file.session));
+
+// Favorite ids are non-empty strings; any other entry is dropped (R3-004).
+const favoritesOf = (file: RawFile): ReadonlyArray<string> =>
+  Array.isArray(file.favorites) ? file.favorites.filter(isTranslationId) : [];
 
 export const makeJsonPreferencesStore = (directory: string) =>
   Effect.gen(function* () {
@@ -37,11 +54,11 @@ export const makeJsonPreferencesStore = (directory: string) =>
 
     const readPreferences = fs.readFileString(file).pipe(
       Effect.flatMap((raw) => Effect.try(() => JSON.parse(raw) as unknown)),
-      Effect.flatMap(decodeFile),
+      Effect.map(toRawFile),
       Effect.orElseSucceed(() => EMPTY),
     );
 
-    const update = (change: (prefs: PreferencesFile) => PreferencesFile) =>
+    const update = (change: (prefs: RawFile) => RawFile) =>
       writes.withPermits(1)(
         readPreferences.pipe(
           Effect.map(change),
@@ -55,9 +72,9 @@ export const makeJsonPreferencesStore = (directory: string) =>
       );
 
     return {
-      loadSession: Effect.map(readPreferences, (prefs) => prefs.session),
+      loadSession: Effect.map(readPreferences, sessionOf),
       saveSession: (session: Session) => update((prefs) => ({ ...prefs, session })),
-      loadFavorites: Effect.map(readPreferences, (prefs) => prefs.favorites ?? []),
+      loadFavorites: Effect.map(readPreferences, favoritesOf),
       saveFavorites: (ids: ReadonlyArray<string>) => update((prefs) => ({ ...prefs, favorites: [...ids] })),
     } satisfies PreferencesStoreShape;
   });
