@@ -7,14 +7,15 @@ import type { Reference } from "@/domain/reference";
 import type { Passage } from "@/domain/passage";
 import { VerseNotFound, type RepoError } from "@/domain/errors";
 import { BibleRepository } from "@/application/ports/bible-repository";
-import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
+import { DEFAULT_TRANSLATION_ID, type TranslationId } from "@/domain/translations";
 
 export const getPassage = (
   ref: Reference,
+  translationId: TranslationId = DEFAULT_TRANSLATION_ID,
 ): Effect.Effect<Passage, RepoError, BibleRepository> =>
   Effect.gen(function* () {
     const repo = yield* BibleRepository;
-    const chapter = yield* repo.getChapter(DEFAULT_TRANSLATION_ID, ref.book, ref.chapter);
+    const chapter = yield* repo.getChapter(translationId, ref.book, ref.chapter);
 
     // Inclusive verse range; filter by verse.number (not array index) so
     // non-contiguous numbering works.

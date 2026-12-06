@@ -42,11 +42,21 @@ const READER_KEYS: Record<string, ReaderAction> = {
   n: { type: "ChapterAdvanced" },
   p: { type: "ChapterRetreated" },
   "/": { type: "PaletteReopened" },
+  t: { type: "TranslationPickerOpened" },
+};
+
+// The translation picker: the filter input takes letters (q included, since
+// language names such as Quechua have one) and Enter; these keys move.
+const TRANSLATION_PICKER_KEYS: Record<string, ReaderAction> = {
+  escape: { type: "TranslationPickerDismissed" },
+  up: { type: "TranslationPickerMovedUp" },
+  down: { type: "TranslationPickerMovedDown" },
 };
 
 // messageForKey — undefined means "not ours": the key goes on to the focused
 // element (the palette input types it).
-//   - q quits on every screen, the palette included: no book name has a q.
+//   - q quits on every screen, the palette included (no book name has a q),
+//     except in the translation picker, whose filter can need a q.
 //     Ctrl+C always quits too (the host handles it).
 //   - Welcome: any other key opens the reader.
 //   - A key with Ctrl or Meta is never ours: Ctrl+C must reach the host, and
@@ -61,6 +71,10 @@ export function messageForKey(
 ): AppMessage | undefined {
   if (modifiers.ctrl === true || modifiers.meta === true) return undefined;
   const name = key.toLowerCase();
+  if (state.kind === "loaded" && state.translationPicker !== null) {
+    const action = TRANSLATION_PICKER_KEYS[name];
+    return action === undefined ? undefined : reader(action);
+  }
   if (name === "q") return AppMessage.RequestedQuit();
   if (screen === "welcome") return AppMessage.PressedKeyOnWelcome();
   if (state.kind === "awaiting") {

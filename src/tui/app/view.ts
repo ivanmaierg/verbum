@@ -9,7 +9,11 @@ import { GENESIS_1_1_TEXT, JOHN_3_16_TEXT, WELCOME_VERSION } from "@/cli/welcome
 import { SPINNER_FRAMES } from "@/cli/loading";
 import { ACCENT_HEX } from "@/presentation/colors";
 import type { Verse } from "@/domain/passage";
-import { VERSES_PER_PAGE, type ReaderState } from "@/tui/reader/reader-reducer";
+import {
+  VERSES_PER_PAGE,
+  type ReaderState,
+  type TranslationPickerSubState,
+} from "@/tui/reader/reader-reducer";
 import {
   CONTINUATION_INDENT,
   GRID_COLUMNS,
@@ -129,6 +133,35 @@ const paletteBody = (h: H, state: Extract<ReaderState, { kind: "awaiting" }>) =>
           ),
   );
 
+// The translation picker overlay (port of PR #16): a filter input and the
+// matching translations, at most 50.
+const translationPicker = (h: H, picker: TranslationPickerSubState) => {
+  if (picker.status === "loading") return dimText(h, "  Loading translations…");
+  if (picker.status === "error") return h.text.children("  ⚠ could not load translations — Esc to dismiss");
+  return h.box.style({ flexDirection: "column" }).children(
+    h.box.style({ width: 50, marginLeft: 2, marginTop: 1 }).children(
+      h.input
+        .value(picker.query)
+        .focused(true)
+        .on("input", ({ value }) =>
+          AppMessage.DispatchedReaderAction({ action: { type: "TranslationPickerQueryTyped", query: value } }),
+        )
+        .on("enter", AppMessage.DispatchedReaderAction({ action: { type: "TranslationPickerAccepted" } })),
+    ),
+    h.box.style({ flexDirection: "column", marginLeft: 2 }).children(
+      ...picker.visibleItems.map((t, i) => {
+        const selected = i === picker.selectedIndex;
+        return h.text.children(
+          h.span.style(accent(selected)).children(selected ? "▶ " : "  "),
+          h.span.style(accent(selected)).children(t.name),
+          "  ",
+          h.span.style({ attributes: DIM }).children(t.languageEnglishName),
+        );
+      }),
+    ),
+  );
+};
+
 const loadedBody = (
   h: H,
   pageVerses: readonly Verse[],
@@ -173,6 +206,7 @@ const readerBody = (h: H, state: ReaderState, frame: number, boxWidth: number) =
       );
     case "loaded": {
       const { passage, cursorIndex, pageStartIndex, versePicker } = state;
+      if (state.translationPicker !== null) return translationPicker(h, state.translationPicker);
       if (versePicker !== null) {
         return numberGrid(
           h,

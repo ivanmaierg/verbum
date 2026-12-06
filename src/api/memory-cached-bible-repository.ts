@@ -27,7 +27,13 @@ export const makeMemoryCachedBibleRepository = (inner: BibleRepositoryShape) =>
         timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
       },
     );
+    // The translation list: one entry, same rules (kept on success only).
+    const translations = yield* Cache.makeWith((_: "all") => inner.getTranslations(), {
+      capacity: 1,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+    });
     return {
       getChapter: (t, b, c) => Cache.get(cache, keyOf(t, b, c)),
+      getTranslations: () => Cache.get(translations, "all"),
     } satisfies BibleRepositoryShape;
   });

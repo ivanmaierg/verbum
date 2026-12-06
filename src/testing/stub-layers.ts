@@ -9,7 +9,7 @@ import { Verbum, VerbumLayer } from "@/core/verbum";
 import type { Chapter } from "@/domain/passage";
 import type { RepoError } from "@/domain/errors";
 import type { BookId } from "@/domain/book-id";
-import type { TranslationId } from "@/domain/translations";
+import type { Translation, TranslationId } from "@/domain/translations";
 
 type GetChapter = (
   translationId: TranslationId,
@@ -30,8 +30,10 @@ export const verbumOver = (
   cache: Layer.Layer<ChapterCache> = noCacheLayer,
 ): Layer.Layer<Verbum> => VerbumLayer.pipe(Layer.provide(Layer.merge(repository, cache)));
 
-export const stubRepositoryLayer = (getChapter: GetChapter): Layer.Layer<BibleRepository> =>
-  Layer.succeed(BibleRepository, { getChapter });
+export const stubRepositoryLayer = (
+  getChapter: GetChapter,
+  getTranslations: () => Effect.Effect<ReadonlyArray<Translation>, RepoError> = () => Effect.succeed([]),
+): Layer.Layer<BibleRepository> => Layer.succeed(BibleRepository, { getChapter, getTranslations });
 
 export const succeedingRepositoryLayer = (chapter: Chapter): Layer.Layer<BibleRepository> =>
   stubRepositoryLayer(() => Effect.succeed(chapter));

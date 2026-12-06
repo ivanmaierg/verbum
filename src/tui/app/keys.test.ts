@@ -7,6 +7,7 @@ import { AppMessage } from "@/tui/app/messages";
 import { initialReaderState, type ReaderAction, type ReaderState } from "@/tui/reader/reader-reducer";
 import type { Reference } from "@/domain/reference";
 import type { Passage } from "@/domain/passage";
+import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
 
 const johnRef: Reference = {
   book: "JHN" as import("@/domain/book-id").BookId,
@@ -27,9 +28,11 @@ const loaded: ReaderState = {
   cursorIndex: 0,
   pageStartIndex: 0,
   versePicker: null,
+  translationPicker: null,
+  translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible",
 };
 const picking: ReaderState = { ...loaded, versePicker: { selectedIndex: 0 } } as ReaderState;
-const loading: ReaderState = { kind: "loading", ref: johnRef, intent: "view" };
+const loading: ReaderState = { kind: "loading", ref: johnRef, intent: "view", translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
 
 // The keys only send payload-free actions, so `{ type }` is the whole action.
 const action = (type: ReaderAction["type"]): AppMessage =>
@@ -94,6 +97,23 @@ describe("messageForKey", () => {
     expect(messageForKey("reader", loaded, "n", { ctrl: true })).toBeUndefined();
     expect(messageForKey("reader", loaded, "q", { meta: true })).toBeUndefined();
     expect(messageForKey("reader", loaded, "n", { ctrl: false, meta: false })).toEqual(action("ChapterAdvanced"));
+  });
+
+  it("t opens the translation picker while reading", () => {
+    expect(messageForKey("reader", loaded, "t")).toEqual(action("TranslationPickerOpened"));
+  });
+
+  it("translation picker: Esc dismisses, ↑ ↓ move, letters (q too) go to the filter input", () => {
+    const picking: ReaderState = {
+      ...(loaded as Extract<ReaderState, { kind: "loaded" }>),
+      translationPicker: { status: "ready", query: "", items: [], visibleItems: [], selectedIndex: 0 },
+    };
+    expect(messageForKey("reader", picking, "escape")).toEqual(action("TranslationPickerDismissed"));
+    expect(messageForKey("reader", picking, "up")).toEqual(action("TranslationPickerMovedUp"));
+    expect(messageForKey("reader", picking, "down")).toEqual(action("TranslationPickerMovedDown"));
+    expect(messageForKey("reader", picking, "q")).toBeUndefined();
+    expect(messageForKey("reader", picking, "n")).toBeUndefined();
+    expect(messageForKey("reader", picking, "return")).toBeUndefined();
   });
 
   it("loading uses the reading keys (the reducer ignores the ones that do not apply)", () => {

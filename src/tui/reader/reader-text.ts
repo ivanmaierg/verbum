@@ -18,7 +18,7 @@ export function titleFor(state: ReaderState): string {
     case "loading":
     case "loaded":
     case "network-error":
-      return ` ${state.ref.book} ${state.ref.chapter} — Berean Standard Bible `;
+      return ` ${state.ref.book} ${state.ref.chapter} — ${state.translationName} `;
   }
 }
 
@@ -33,10 +33,13 @@ export function bottomTitleFor(state: ReaderState): string {
     return " loading…  •  q quit ";
   }
   if (state.kind === "loaded") {
+    if (state.translationPicker !== null) {
+      return " ↑↓ navigate  •  Enter select  •  Esc dismiss  •  type to filter ";
+    }
     if (state.versePicker !== null) {
       return " Pick a verse  •  ↑↓ row  •  ←→ cell  •  Tab accept  •  Esc cancel ";
     }
-    return " ↑↓ verse  •  [ ] page  •  n p chapter  •  / palette  •  q quit ";
+    return " ↑↓ verse  •  [ ] page  •  n p chapter  •  t translation  •  / palette  •  q quit ";
   }
   return " / palette  •  q quit ";
 }

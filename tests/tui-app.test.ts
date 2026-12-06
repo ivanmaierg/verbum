@@ -6,15 +6,21 @@ import { describe, it, expect } from "bun:test";
 import { Effect, Layer } from "effect";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations } from "@/tui/app/fetch-chapter";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
+import translationsJson from "@/api/__fixtures__/available-translations.json" with { type: "json" };
 
+// John 3 exists in every translation (same fixture text); other chapters 404.
 const fetch = stubFetch((url) =>
-  url.endsWith("/BSB/JHN/3.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404),
+  url.endsWith("/available_translations.json")
+    ? jsonResponse(translationsJson)
+    : url.endsWith("/JHN/3.json")
+      ? jsonResponse(fixtureJson)
+      : jsonResponse({}, 404),
 );
-const appLayer = FetchChapter.layer.pipe(
+const appLayer = Layer.merge(FetchChapter.layer, FetchTranslations.layer).pipe(
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
@@ -103,5 +109,31 @@ describe("TUI app (OpenTUI test renderer)", () => {
     );
     expect(widths.wide).toBe(70); // min(70, 100 - 4)
     expect(widths.narrow).toBe(56); // min(70, 60 - 4)
+  });
+
+  it("t opens the translation picker; filtering and Enter reload the chapter in that translation", async () => {
+    const result = await runApp((app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("x");
+        yield* app.settle;
+        yield* app.typeText("john 3");
+        yield* app.pressEnter;
+        yield* frameWith(app, "Nicodemus");
+        yield* app.pressKey("t");
+        const list = yield* frameWith(app, "World English Bible");
+        yield* app.typeText("world");
+        yield* app.settle;
+        const filtered = yield* app.render;
+        yield* app.pressEnter;
+        const reloaded = yield* frameWith(app, "JHN 3 — World English Bible");
+        return { list, filtered, reloaded, requested: [...fetch.requested] };
+      }),
+    );
+    expect(result.list).toContain("Berean Standard Bible");
+    expect(result.list).toContain("English");
+    expect(result.filtered).toContain("World English Bible");
+    expect(result.filtered).not.toContain("Berean Standard Bible  ");
+    expect(result.reloaded).toContain("Nicodemus");
+    expect(result.requested).toContain("https://bible.helloao.org/api/ENGWEBP/JHN/3.json");
   });
 });

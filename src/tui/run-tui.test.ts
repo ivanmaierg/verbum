@@ -3,6 +3,7 @@ import { terminalProblem } from "@/tui/run-tui";
 import { isStaleResult } from "@/tui/app/app";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import type { Reference } from "@/domain/reference";
+import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
 
 describe("terminalProblem (TUI start guard)", () => {
   it("refuses a non-TTY stdout", () => {
@@ -29,21 +30,21 @@ describe("isStaleResult (fetch results apply only to the load they answer)", () 
     chapter,
     verses: { start: 1, end: 1 },
   });
-  const loadingJohn3: ReaderState = { kind: "loading", ref: ref("JHN", 3), intent: "view" };
+  const loadingJohn3: ReaderState = { kind: "loading", ref: ref("JHN", 3), intent: "view", translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
 
   it("a result for the chapter being loaded is not stale", () => {
     expect(
       isStaleResult(loadingJohn3, {
         type: "PassageFetched",
         passage: { reference: ref("JHN", 3), verses: [] },
-      }),
+      }, "BSB"),
     ).toBe(false);
     expect(
       isStaleResult(loadingJohn3, {
         type: "FetchFailed",
         ref: ref("JHN", 3),
         reason: { _tag: "NetworkError", message: "x" },
-      }),
+      }, "BSB"),
     ).toBe(false);
   });
 
@@ -52,25 +53,31 @@ describe("isStaleResult (fetch results apply only to the load they answer)", () 
       isStaleResult(loadingJohn3, {
         type: "PassageFetched",
         passage: { reference: ref("GEN", 1), verses: [] },
-      }),
+      }, "BSB"),
     ).toBe(true);
     expect(
       isStaleResult({ ...loadingJohn3, ref: ref("JHN", 4) }, {
         type: "FetchFailed",
         ref: ref("JHN", 3),
         reason: { _tag: "NetworkError", message: "x" },
-      }),
+      }, "BSB"),
     ).toBe(true);
   });
 
   it("a result that arrives when nothing is loading is stale", () => {
     const awaiting: ReaderState = { kind: "awaiting", query: "", parseError: null, suggestions: [], selectedIndex: -1, phase: "book", chapters: [], bookChosen: null };
     expect(
-      isStaleResult(awaiting, { type: "PassageFetched", passage: { reference: ref("JHN", 3), verses: [] } }),
+      isStaleResult(awaiting, { type: "PassageFetched", passage: { reference: ref("JHN", 3), verses: [] } }, "BSB"),
     ).toBe(true);
   });
 
   it("other actions are never stale", () => {
-    expect(isStaleResult(loadingJohn3, { type: "CursorMovedDown" })).toBe(false);
+    expect(isStaleResult(loadingJohn3, { type: "CursorMovedDown" }, "BSB")).toBe(false);
+  });
+
+  it("a result for the same chapter in another translation is stale", () => {
+    expect(
+      isStaleResult(loadingJohn3, { type: "PassageFetched", passage: { reference: ref("JHN", 3), verses: [] } }, "KJV"),
+    ).toBe(true);
   });
 });

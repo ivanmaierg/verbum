@@ -9,7 +9,7 @@ import type { BibleRepositoryShape } from "@/application/ports/bible-repository"
 import { CacheError } from "@/domain/errors";
 import type { Chapter } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
-import type { TranslationId } from "@/domain/translations";
+import { makeTranslationId, type TranslationId } from "@/domain/translations";
 
 // Bump CACHE_VERSION when the adapter's parsing changes what a Chapter holds:
 // entries written by older versions are then ignored and fetched again.
@@ -21,6 +21,27 @@ export const cacheKey = (translationId: TranslationId, book: BookId, chapter: nu
 const CachedChapter = Schema.Struct({
   verses: Schema.Array(Schema.Struct({ number: Schema.Number, text: Schema.String })),
 });
+
+// The translation list changes rarely; it is cached like a chapter and
+// refreshed by `verbum cache clear`.
+export const TRANSLATIONS_KEY = `v${CACHE_VERSION}-translations.json`;
+
+const CachedTranslations = Schema.Struct({
+  translations: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      language: Schema.String,
+      languageEnglishName: Schema.String,
+      textDirection: Schema.Literals(["ltr", "rtl"]),
+    }),
+  ),
+});
+
+const decodeCachedTranslations = (raw: string) =>
+  Effect.try(() => JSON.parse(raw) as unknown).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(CachedTranslations)),
+  );
 
 const decodeCached = (raw: string) =>
   Effect.try(() => JSON.parse(raw) as unknown).pipe(
@@ -57,7 +78,23 @@ export const makeCachedBibleRepository = (inner: BibleRepositoryShape) =>
         return fresh;
       });
 
-    return { getChapter } satisfies BibleRepositoryShape;
+    const getTranslations = () =>
+      Effect.gen(function* () {
+        const hit = yield* store.get(TRANSLATIONS_KEY).pipe(
+          Effect.flatMap((raw) => (raw === undefined ? Effect.succeed(undefined) : decodeCachedTranslations(raw))),
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (hit !== undefined && hit.translations.length > 0) {
+          return hit.translations.map((t) => ({ ...t, id: makeTranslationId(t.id) }));
+        }
+        const fresh = yield* inner.getTranslations();
+        if (fresh.length > 0) {
+          yield* store.set(TRANSLATIONS_KEY, JSON.stringify({ translations: fresh })).pipe(Effect.ignore);
+        }
+        return fresh;
+      });
+
+    return { getChapter, getTranslations } satisfies BibleRepositoryShape;
   });
 
 // ChapterCache — what `verbum cache clear` needs: where the cache lives and a

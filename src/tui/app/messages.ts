@@ -27,8 +27,10 @@ export { ReferenceSchema } from "@/core/protocol";
 export const AppMessage = UiSchema.TaggedEnum({
   // Any key on the welcome screen opens the reader.
   PressedKeyOnWelcome: {},
-  // A reader action, from a key, the palette input or a finished fetch.
+  // A reader action, from a key or an input.
   DispatchedReaderAction: { action: ReaderActionSchema },
+  // A chapter fetch finished (PassageFetched or FetchFailed) for this translation.
+  SettledChapterFetch: { translationId: Schema.String, action: ReaderActionSchema },
   // The loading spinner advanced one frame.
   TickedSpinner: {},
   // The terminal window changed width.
