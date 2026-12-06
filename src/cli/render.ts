@@ -2,7 +2,7 @@
 // same error unions with colors and layout — ADR-DESIGN-3. Domain stays pure.
 // All functions are pure (string → string); no IO in this file.
 
-import { ParseError, RepoError } from "@/domain/errors";
+import { ParseError, RepoError, type CacheError } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
 import type { Reference } from "@/domain/reference";
 import { displayNameFor } from "@/domain/book-suggestions";
@@ -32,6 +32,10 @@ const formatRepoError = RepoError.match({
 
 export function renderParseError(err: ParseError): string {
   return error(formatParseError(err), isColorEnabled(process.stderr));
+}
+
+export function renderCacheError(err: CacheError): string {
+  return error(`Error: could not clear the chapter cache — ${err.message}`, isColorEnabled(process.stderr));
 }
 
 export function renderRepoError(err: RepoError): string {

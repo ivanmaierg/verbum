@@ -20,8 +20,11 @@ verbum john 3:16                  # one-shot CLI — print passage and exit
 verbum john 3                     # a whole chapter
 verbum john 3:16 --format json    # text (default), json or markdown
 verbum vod                        # verse of the day (also takes --format)
+verbum cache clear                # delete the cached chapters
 verbum --help                     # usage; --version, --completions zsh, …
 ```
+
+Chapters are cached on disk after the first read (the platform cache directory, or `$VERBUM_CACHE_DIR`), so repeat reads work offline.
 
 Exit codes: `0` success, `1` the passage could not be fetched (network, missing verse or chapter), `2` usage error (bad reference or bad flag).
 

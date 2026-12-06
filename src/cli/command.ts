@@ -1,7 +1,7 @@
 // Why: the CLI is an effect/cli command tree. effect/cli parses argv, prints
 // --help and --version, and rejects bad flags; the handlers are Effect
-// programs that call use cases and fail with ParseError or RepoError. run.ts
-// maps those failures to exit codes — ADR 0011.
+// programs that call use cases and fail with ParseError, RepoError or
+// CacheError. run.ts maps those failures to exit codes — ADR 0011.
 
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -13,6 +13,7 @@ import type { Result } from "@/domain/result";
 import { renderPassageAs, type OutputFormat } from "@/cli/render";
 import { withLoading } from "@/cli/loading";
 import { VERSE_POOL } from "@/cli/verse-pool-data";
+import { ChapterCache } from "@/api/cached-bible-repository";
 
 const format = Flag.ChoiceWithValue("format", [
   ["text", "text"],
@@ -56,6 +57,21 @@ export const makeVerbumCommand = (now: () => Date) => {
     }),
   ).pipe(Command.withDescription("Print the verse of the day."));
 
+  const cacheClear = Command.make("clear", {}, () =>
+    Effect.gen(function* () {
+      const cache = yield* ChapterCache;
+      yield* cache.clear;
+      yield* Effect.sync(() => {
+        process.stdout.write(`Cleared the chapter cache (${cache.location}).\n`);
+      });
+    }),
+  ).pipe(Command.withDescription("Delete every cached chapter."));
+
+  const cacheCommand = Command.make("cache").pipe(
+    Command.withDescription("Manage the on-disk chapter cache."),
+    Command.withSubcommands([cacheClear]),
+  );
+
   return Command.make("verbum", { reference, format }, (config) =>
     Effect.gen(function* () {
       const ref = yield* fromResult(parseReference(config.reference.join(" ").trim()));
@@ -65,6 +81,6 @@ export const makeVerbumCommand = (now: () => Date) => {
     Command.withDescription(
       "Read the Bible from your terminal. Run verbum without arguments to open the reader (TUI).",
     ),
-    Command.withSubcommands([vod]),
+    Command.withSubcommands([vod, cacheCommand]),
   );
 };
