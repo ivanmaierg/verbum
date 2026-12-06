@@ -3,14 +3,14 @@
 > Read the Bible from your terminal. A TUI + CLI scripture reader, in one binary.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Bun](https://img.shields.io/badge/Bun-1.2+-black?logo=bun)](https://bun.sh)
+[![Bun](https://img.shields.io/badge/Bun-1.3.14+-black?logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Architecture](https://img.shields.io/badge/architecture-hexagonal-7C3AED)](docs/architecture.md)
-[![Status](https://img.shields.io/badge/status-design%20phase-orange)](#)
+[![Status](https://img.shields.io/badge/status-v1%20in%20progress-orange)](#)
 
 A TUI + CLI Bible reader. Built on **Hexagonal (Ports & Adapters)** with a **Screaming** top-level structure, so the API, the TUI, or the runtime can be swapped without touching the domain.
 
-> **Status:** design phase. The architecture, roadmap, user flows, and decision records are complete. Source code lands with v1.
+> **Status:** v1 in progress. The CLI (`verbum john 3:16`, `verbum vod`) and the TUI reader work. Next: a port to Effect 4 and Effect UI (see [docs/plans/effect-opentui-port.md](docs/plans/effect-opentui-port.md)).
 
 ## Two modes, one binary
 
@@ -26,7 +26,7 @@ Both modes call the same use cases. Only the presentation layer differs.
 
 | Layer        | Tech                                                |
 |--------------|-----------------------------------------------------|
-| Runtime      | Bun 1.2.19+                                         |
+| Runtime      | Bun 1.3.14+                                         |
 | Language     | TypeScript                                          |
 | TUI          | `@opentui/core` + `@opentui/react`                  |
 | Validation   | Zod (boundary only — never leaks into the domain)   |
