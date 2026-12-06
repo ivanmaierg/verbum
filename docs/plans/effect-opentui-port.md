@@ -1,7 +1,7 @@
 # Verbum: port plan to Effect 4 + Effect UI + `@effect/ui-opentui`
 
 - Date: 2026-12-06
-- Status: in progress — phases 0–4 built (PRs #17–#21); §11 adds the opencode / T3 Chat addendum
+- Status: built — all phases are PRs (see §12); §11 adds the opencode / T3 Chat addendum
 - Base: `main` at `befe7f0` (last commit 2026-05-13)
 - Target chosen by Ivan (2026-12-06): **Effect core + Effect UI + `@effect/ui-opentui`**. Experimental and unstable-API caveats accepted.
 
@@ -448,6 +448,30 @@ flowchart LR
 | later | — | Optional: the §11.4 items, `verbum sync`, the MCP server over the core (roadmap v11). |
 
 Tasks stay one PR per phase, chained, with tests and docs in each.
+
+## 12. Delivery record (2026-12-06)
+
+| Phase | What | PR | State |
+|---|---|---|---|
+| 0 | Healthy baseline: API red-letter bug, OpenTUI 0.9.13, typecheck in CI | [#17](https://github.com/ivanmaierg/verbum/pull/17) | merged |
+| 1 | Effect core: services, tagged errors, Schema, Zod removed | [#23](https://github.com/ivanmaierg/verbum/pull/23) (was #18) | merged |
+| 2 | CLI on `effect/cli`, `--format` | [#19](https://github.com/ivanmaierg/verbum/pull/19) | merged |
+| 3 | Disk cache, `verbum cache clear` | [#20](https://github.com/ivanmaierg/verbum/pull/20) | merged |
+| 4 | TUI on Effect UI + `@effect/ui-opentui`, React removed | [#21](https://github.com/ivanmaierg/verbum/pull/21) | merged |
+| 5 | Core API (`Verbum`), import rule (§11) | [#24](https://github.com/ivanmaierg/verbum/pull/24) (was #22) | open |
+| 6 | Instant navigation: memory cache + prefetch (§11) | [#25](https://github.com/ivanmaierg/verbum/pull/25) | open |
+| 7 | Translation picker (port of #16) | [#26](https://github.com/ivanmaierg/verbum/pull/26) | open |
+| 8 | Reopen where you left off; dimmed page while loading | [#27](https://github.com/ivanmaierg/verbum/pull/27) | open |
+| 9 | `verbum sync <translation>` | [#28](https://github.com/ivanmaierg/verbum/pull/28) | open |
+| 10 | Docs cleanup | this PR | open |
+
+Ivan's decisions (2026-12-06): Effect + Effect UI + `@effect/ui-opentui` (§8 D2); remember the last translation and position (option B); keep the page dimmed while loading; build `verbum sync`; close #16 once #26 is merged.
+
+Known follow-ups:
+
+- `ReaderState` / `ReaderAction` use opaque `Schema.declare` in the Effect UI model; full Schemas only if devtools or the message log need to encode them.
+- Favorite translations (roadmap v1) are not built.
+- The binary is about 76 MB (Bun runtime embedded); CLI start-up is about 0.1 s because the TUI loads lazily.
 
 ## Appendix: spikes run for this plan (scratch only, not in the repo)
 
