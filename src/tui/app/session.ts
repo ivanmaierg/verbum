@@ -45,17 +45,22 @@ export function sessionToSave(prev: ReaderState, next: ReaderState): Session | u
   return after !== undefined && !sameSession(sessionOf(prev), after) ? after : undefined;
 }
 
-// favoritesToSave — the favorites to write after a transition: the new list
-// when a toggle changed it, undefined otherwise. Loading the saved favorites
-// into the picker (status loading → ready) is not a change to write.
-export function favoritesToSave(prev: ReaderState, next: ReaderState): ReadonlyArray<string> | undefined {
+export type FavoriteChange = { readonly translationId: string; readonly favorite: boolean };
+
+// favoritesToSave — the change to write after a transition: the one id a
+// toggle added or removed, undefined otherwise. A change, not the whole list,
+// so a picker with a stale list (another verbum process saved since) never
+// erases what the file holds. Loading the saved favorites into the picker
+// (status loading → ready) is not a change to write.
+export function favoritesToSave(prev: ReaderState, next: ReaderState): FavoriteChange | undefined {
   if (prev.kind !== "loaded" || next.kind !== "loaded") return undefined;
   const before = prev.translationPicker;
   const after = next.translationPicker;
   if (before === null || after === null || before.status !== "ready") return undefined;
-  const same =
-    before.favorites.length === after.favorites.length && before.favorites.every((id, i) => id === after.favorites[i]);
-  return same ? undefined : after.favorites;
+  const added = after.favorites.find((id) => !before.favorites.includes(id));
+  if (added !== undefined) return { translationId: added, favorite: true };
+  const removed = before.favorites.find((id) => !after.favorites.includes(id));
+  return removed === undefined ? undefined : { translationId: removed, favorite: false };
 }
 
 // withCurrentTranslation — a reference opened from the palette keeps the

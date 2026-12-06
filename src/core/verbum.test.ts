@@ -221,7 +221,7 @@ describe("Verbum translations", () => {
     expect(await withVerbum((v) => v.listTranslations, layer)).toEqual([kjv]);
   });
 
-  it("favoriteTranslations reads the saved favorites; rememberFavorites replaces them", async () => {
+  it("favoriteTranslations reads the saved favorites; setFavoriteTranslation adds and removes one", async () => {
     const layer = verbumOver(
       stubRepositoryLayer(() => Effect.die("unused")),
       undefined,
@@ -231,13 +231,14 @@ describe("Verbum translations", () => {
       (v) =>
         Effect.gen(function* () {
           const before = yield* v.favoriteTranslations;
-          yield* v.rememberFavorites([makeTranslationId("WEB"), makeTranslationId("KJV")]);
+          yield* v.setFavoriteTranslation(makeTranslationId("WEB"), true);
+          yield* v.setFavoriteTranslation(makeTranslationId("KJV"), false);
           return [before, yield* v.favoriteTranslations] as const;
         }),
       layer,
     );
     expect(before).toEqual([makeTranslationId("KJV")]);
-    expect(after).toEqual([makeTranslationId("WEB"), makeTranslationId("KJV")]);
+    expect(after).toEqual([makeTranslationId("WEB")]);
   });
 
   it("readChapter in another translation reads and prefetches in that translation", async () => {

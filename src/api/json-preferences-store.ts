@@ -45,6 +45,10 @@ const sessionOf = (file: RawFile): Session | undefined => Option.getOrUndefined(
 const favoritesOf = (file: RawFile): ReadonlyArray<string> =>
   Array.isArray(file.favorites) ? file.favorites.filter(isTranslationId) : [];
 
+// The favorites after adding (at the end, once) or removing one id.
+const withFavorite = (ids: ReadonlyArray<string>, id: string, favorite: boolean): ReadonlyArray<string> =>
+  favorite ? (ids.includes(id) ? ids : [...ids, id]) : ids.filter((x) => x !== id);
+
 export const makeJsonPreferencesStore = (directory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -86,6 +90,10 @@ export const makeJsonPreferencesStore = (directory: string) =>
       );
     };
 
+    // A save re-reads the file inside the lock and applies one change to it
+    // (R4-003): another verbum process that saved in the meantime keeps its
+    // data. The lock orders saves in this process; across processes the
+    // window is the few microseconds between the read and the rename.
     const update = (change: (prefs: RawFile) => RawFile) =>
       writes.withPermits(1)(readPreferences.pipe(Effect.map(change), Effect.flatMap(writeAtomically)));
 
@@ -93,7 +101,8 @@ export const makeJsonPreferencesStore = (directory: string) =>
       loadSession: Effect.map(loadPreferences, sessionOf),
       saveSession: (session: Session) => update((prefs) => ({ ...prefs, session })),
       loadFavorites: Effect.map(loadPreferences, favoritesOf),
-      saveFavorites: (ids: ReadonlyArray<string>) => update((prefs) => ({ ...prefs, favorites: [...ids] })),
+      setFavorite: (id: string, favorite: boolean) =>
+        update((prefs) => ({ ...prefs, favorites: withFavorite(favoritesOf(prefs), id, favorite) })),
     } satisfies PreferencesStoreShape;
   });
 
@@ -111,7 +120,7 @@ export const memoryPreferencesStoreLayer = (initial?: Session, initialFavorites:
         loadSession: Ref.get(session),
         saveSession: (value: Session) => Ref.set(session, value),
         loadFavorites: Ref.get(favorites),
-        saveFavorites: (ids: ReadonlyArray<string>) => Ref.set(favorites, [...ids]),
+        setFavorite: (id: string, favorite: boolean) => Ref.update(favorites, (ids) => withFavorite(ids, id, favorite)),
       } satisfies PreferencesStoreShape;
     }),
   );

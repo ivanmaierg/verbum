@@ -66,15 +66,18 @@ export class RememberSession extends Command.Service<RememberSession>()("verbum/
   );
 }
 
-// RememberFavorites — save the favorite translations after a toggle. Never fails.
+// RememberFavorites — save one toggle (add or remove one translation). A
+// failed save is not worth an error on screen.
 export class RememberFavorites extends Command.Service<RememberFavorites>()("verbum/RememberFavorites", {
-  args: { favorites: Schema.Array(Schema.String) },
+  args: { translationId: Schema.String, favorite: Schema.Boolean },
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const verbum = yield* Verbum;
-      return ({ favorites }) =>
-        verbum.rememberFavorites(favorites.map(makeTranslationId)).pipe(Effect.ignore, Effect.as(Component.noop));
+      return ({ translationId, favorite }) =>
+        verbum
+          .setFavoriteTranslation(makeTranslationId(translationId), favorite)
+          .pipe(Effect.ignore, Effect.as(Component.noop));
     }),
   );
 }

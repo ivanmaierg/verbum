@@ -44,10 +44,11 @@ export interface VerbumShape {
   readonly lastSession: Effect.Effect<Session | undefined>;
   readonly rememberSession: (session: Session) => Effect.Effect<void, PreferencesError>;
   // The favorite translations (roadmap v1), shown first in the picker, and a
-  // way to replace them. Unreadable favorites are an empty list; saving fails
-  // like rememberSession.
+  // way to add or remove one (a change, not the whole list, so another verbum
+  // process is not erased). Unreadable favorites are an empty list; saving
+  // fails like rememberSession.
   readonly favoriteTranslations: Effect.Effect<ReadonlyArray<TranslationId>>;
-  readonly rememberFavorites: (ids: ReadonlyArray<TranslationId>) => Effect.Effect<void, PreferencesError>;
+  readonly setFavoriteTranslation: (id: TranslationId, favorite: boolean) => Effect.Effect<void, PreferencesError>;
   // Downloads every chapter of a translation into the cache, for offline
   // reading (Ivan, 2026-12-06). Resumable: cached chapters cost nothing.
   // A chapter that fails is counted, not fatal; an unknown translation fails.
@@ -166,7 +167,7 @@ export const makeVerbum = Effect.gen(function* () {
     lastSession: preferences.loadSession,
     rememberSession: preferences.saveSession,
     favoriteTranslations: Effect.map(preferences.loadFavorites, (ids) => ids.map(makeTranslationId)),
-    rememberFavorites: preferences.saveFavorites,
+    setFavoriteTranslation: preferences.setFavorite,
     cacheLocation: cache.location,
     clearCache: cache.clear,
   } satisfies VerbumShape;

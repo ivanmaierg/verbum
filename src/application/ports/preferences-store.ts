@@ -28,8 +28,10 @@ export interface PreferencesStoreShape {
   // The favorite translation ids (roadmap v1), in the order saved; empty when
   // there are none or they cannot be read.
   readonly loadFavorites: Effect.Effect<ReadonlyArray<string>>;
-  // Replaces the favorites. Fails like saveSession.
-  readonly saveFavorites: (ids: ReadonlyArray<string>) => Effect.Effect<void, PreferencesError>;
+  // Adds (favorite: true, at the end) or removes one favorite id. The change
+  // applies to the file as it is now, so another verbum process that saved
+  // since is not erased. Fails like saveSession.
+  readonly setFavorite: (id: string, favorite: boolean) => Effect.Effect<void, PreferencesError>;
 }
 
 export class PreferencesStore extends Context.Service<PreferencesStore, PreferencesStoreShape>()(
