@@ -1,7 +1,7 @@
 # Verbum: port plan to Effect 4 + Effect UI + `@effect/ui-opentui`
 
 - Date: 2026-12-06
-- Status: proposal (read-only investigation, no source code changed)
+- Status: in progress — phases 0–4 built (PRs #17–#21); §11 adds the opencode / T3 Chat addendum
 - Base: `main` at `befe7f0` (last commit 2026-05-13)
 - Target chosen by Ivan (2026-12-06): **Effect core + Effect UI + `@effect/ui-opentui`**. Experimental and unstable-API caveats accepted.
 
@@ -359,6 +359,95 @@ A new repo from `bun create` with Effect 4 + `@effect/ui-opentui`, copying only 
 - Community proposal, OpenTUI + Effect: https://github.com/overengineeringstudio/effect-utils/issues/35
 - npm registry data (`npm view`, `npm pack`) for `effect`, `@effect/*`, `@opentui/*`, `tui`, read on 2026-12-06
 - Verbum open PR #16: https://github.com/ivanmaierg/verbum/pull/16
+
+## 11. Architecture addendum: ideas from opencode and T3 Chat (2026-12-06)
+
+Ivan's request (verbatim): "de yapa mejora la arqutiectura del sistema. inspirate en opencode/t3chat". Phases 0–4 are done (#17 to #21). This section says what to take from each project, what to refuse, and how the remaining phases change.
+
+### 11.1 What the two projects do
+
+**opencode** (anomalyco/opencode, Bun + Effect 4 + OpenTUI/Solid):
+
+- **Brain and clients are separate.** A `core` package owns sessions, tools and config. A `server` exposes it over HTTP. A `protocol` package is the public contract. TUI, desktop, web and SDK are thin clients.
+- **Strict dependency direction.** Client code may import the protocol but never `core` or `server` directly. The rule keeps clients thin and the contract stable.
+- **Typed services.** Core services are Effect services. The renderer runs inside an `Effect.acquireRelease` scope.
+- **Other parts:** an event bus streams changes to every client; persistence is SQLite through Drizzle.
+- Sources: https://zread.ai/anomalyco/opencode/18-server-protocol-and-sdk , https://opencode.ai/docs/build/sdk/ , https://zread.ai/anomalyco/opencode/19-tui-with-opentui-and-solidjs
+
+**T3 Chat** (closed source; what is public):
+
+- **Local first.** Data lives in a local store (Dexie/IndexedDB, plus Convex with a local cache). The UI reads it first, so lists render with no spinner, and the server syncs behind it.
+- **Client-side navigation and early feedback.** Navigation happens without server round trips, and the UI reacts at once.
+- **Honest about staleness.** Theo shows stale data faded until the server confirms it, so the UI does not claim more certainty than it has.
+- Sources: https://grokipedia.com/page/T3_Chat (architecture section), https://finance.biggo.com/podcast/971378effad6e8e4 (Theo on the local cache and faded stale data).
+
+### 11.2 Decisions: take, adapt, refuse
+
+| Idea | Verdict | Why (one line) |
+|---|---|---|
+| A headless **core API** that every client drives (opencode `core` + `protocol`) | **Take** | verbum already has 2 clients (CLI, TUI), and the roadmap has 2 more (an MCP server at v11, maybe web). One typed core boundary makes each new client a thin adapter. |
+| **Dependency direction rule:** clients import only `src/core`, never adapters (opencode) | **Take** | It is cheap to check with a test, and it keeps the hexagon honest as the code grows. |
+| Core API as **Schemas** (opencode `protocol`) | **Take, small** | Request and response types as Effect Schemas let a later RPC/MCP surface reuse them without a rewrite. |
+| A separate **server process / daemon** with HTTP (opencode `server`) | **Refuse for now** | One local user and one process: a daemon adds start, stop and port management for no gain. The core boundary keeps the door open (`effect/rpc` over stdio for the v11 MCP server). |
+| **Event bus / SSE** to clients (opencode) | **Refuse** | Nothing in verbum changes while you read; there are no long jobs to stream. |
+| **SQLite via an ORM** now (opencode) | **Refuse for now** | ADR 0008 already puts SQLite at roadmap v4 (search). JSON and KeyValueStore cover v1–v3. |
+| **Local-first reads** (T3 Chat) | **Already done** | Phase 3: the disk cache serves every chapter read once, offline. |
+| **Instant navigation by prefetch** (T3 Chat: data is local before you ask) | **Take** | When a chapter opens, warm the previous and next chapters in the background, so `n` and `p` feel instant. |
+| **In-memory layer above the disk cache** (T3 Chat: render from local memory) | **Take, small** | It makes repeat views within a session free (no disk read, no JSON parse). It is cheap with Effect `Cache`. |
+| **Background revalidation / sync** of cached chapters (T3 Chat) | **Refuse** | Bible text never changes; `CACHE_VERSION` already handles a parser change. |
+| **Show stale data faded while refreshing** (T3 Chat) | **Refuse** | Nothing is ever stale here (see the line above). The nearest case is keeping the old chapter dimmed during a load instead of a spinner, and that is a UX choice for Ivan (§11.4). |
+| **Download a whole translation for offline use** (local-first, ADR 0006 `verbum sync`) | **Optional later** | It is useful on a plane, but it costs about 1,189 requests per translation. Worth it only if Ivan wants it. |
+| **Remember state between runs** (T3 Chat keeps the sidebar local) | **Take, minimal** | Remember the last chosen translation (decided: option A). Reopening at the last position is a UX question (§11.4). |
+| **Plugins** (opencode) | **Refuse** | The roadmap rules plugins out until real users ask. |
+
+### 11.3 Target shape after the addendum
+
+```mermaid
+flowchart LR
+  subgraph Clients["Clients (thin)"]
+    CLI["CLI — effect/cli"]
+    TUI["TUI — Effect UI on @effect/ui-opentui"]
+    MCP["MCP server (roadmap v11, later)"]
+  end
+  subgraph Core["src/core — the only API clients import"]
+    V["Verbum service<br/>readPassage · readChapter · verseOfTheDay<br/>listTranslations · prefetch · cache"]
+    P["protocol: Schemas for requests,<br/>responses and errors"]
+  end
+  subgraph Inside["Behind the core (clients never import)"]
+    UC["use cases (application)"]
+    MEM["in-memory chapter cache (Effect Cache)"]
+    DISK["disk cache (KeyValueStore)"]
+    API["helloao adapter (HttpClient)"]
+  end
+  CLI --> V
+  TUI --> V
+  MCP -.-> V
+  V --> UC --> MEM --> DISK --> API
+```
+
+- **`src/core/`** holds the `Verbum` service (a `Context.Service`) and its Layer, plus `protocol.ts` (Schemas). It is the only module that `src/cli/` and `src/tui/` may import (besides pure domain types and render helpers).
+- The **TUI `FetchChapter` Command** calls `Verbum.readChapter`. The **CLI handlers** call `Verbum.readPassage` and `Verbum.verseOfTheDay`.
+- **Prefetch** is `Verbum.prefetchAround(ref)`: a fire-and-forget fiber that warms chapter − 1 and chapter + 1 in the memory and disk caches. Its errors are ignored.
+- **The read path** is memory → disk → network. A cold `n` is one network call, as today; a warmed `n` costs nothing.
+
+### 11.4 Open UX questions for Ivan (not built until answered)
+
+1. While a chapter that is not cached loads, keep the current text on screen dimmed (T3-style) instead of the spinner?
+2. Reopen the TUI at the last position instead of the welcome screen?
+3. Add `verbum sync <translation>` to download a translation for offline use?
+
+### 11.5 What changes in the phases
+
+| Phase | Before | After |
+|---|---|---|
+| 0–4 | done (#17–#21) | unchanged |
+| **5** | translations + preferences | **Core API boundary** (new): `src/core/` with the `Verbum` service and protocol Schemas; CLI and TUI depend only on it; a test enforces the import rule. Size M. |
+| **6** | docs cleanup | **Instant navigation** (new): an in-memory chapter cache above the disk cache, plus prefetch of the neighbor chapters after each load. Size S–M. |
+| **7** | — | **Translations** (port of PR #16 on top of the core API) + **remember the last translation** (option A). Size M–L. |
+| **8** | — | Docs cleanup (the old Phase 6). Size S. |
+| later | — | Optional: the §11.4 items, `verbum sync`, the MCP server over the core (roadmap v11). |
+
+Tasks stay one PR per phase, chained, with tests and docs in each.
 
 ## Appendix: spikes run for this plan (scratch only, not in the repo)
 
