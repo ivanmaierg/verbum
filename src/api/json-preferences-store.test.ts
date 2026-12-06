@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from "bun:test";
 import { Effect } from "effect";
 import { BunServices } from "@effect/platform-bun";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PREFERENCES_FILE, makeJsonPreferencesStore } from "@/api/json-preferences-store";
@@ -16,7 +16,7 @@ const session: Session = {
   translationName: "King James Version",
 };
 
-const withStore = <A>(dir: string, f: (store: Effect.Success<ReturnType<typeof makeJsonPreferencesStore>>) => Effect.Effect<A>) =>
+const withStore = <A>(dir: string, f: (store: Effect.Success<ReturnType<typeof makeJsonPreferencesStore>>) => Effect.Effect<A, unknown>) =>
   Effect.runPromise(makeJsonPreferencesStore(dir).pipe(Effect.flatMap(f), Effect.provide(BunServices.layer)));
 
 describe("JSON preferences store (ADR 0008)", () => {
@@ -135,12 +135,49 @@ describe("JSON preferences store (ADR 0008)", () => {
     expect(await withStore(dir, (store) => store.loadFavorites)).toEqual(["KJV", "WEB"]);
   });
 
-  it("a directory that cannot be written never fails the save", async () => {
+  // Rule 2 (R3-002, R4-001): only a missing file reads as empty. A file that
+  // exists but cannot be read is never overwritten; the save fails with
+  // PreferencesError instead.
+  it("a file that cannot be read is not overwritten: the save fails with PreferencesError", async () => {
+    const dir = join(root, "unreadable");
+    await withStore(dir, (store) => Effect.andThen(store.saveSession(session), store.saveFavorites(["KJV"])));
+    const file = join(dir, PREFERENCES_FILE);
+    const before = readFileSync(file, "utf8");
+    chmodSync(file, 0o000);
+    try {
+      const results = await withStore(dir, (store) =>
+        Effect.all([Effect.flip(store.saveFavorites(["WEB"])), Effect.flip(store.saveSession({ ...session, translationId: "BSB" }))]),
+      );
+      for (const error of results) expect(error._tag).toBe("PreferencesError");
+      // A load cannot fail the app: it reads as "nothing saved".
+      expect(await withStore(dir, (store) => store.loadSession)).toBeUndefined();
+    } finally {
+      chmodSync(file, 0o644);
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  // Rule 4, second half (R4-001): the file is replaced in one step (a
+  // temporary file, then a rename), so a crash mid-write leaves the old file.
+  it("a save replaces the file by rename and leaves no temporary file", async () => {
+    const dir = join(root, "atomic");
+    await withStore(dir, (store) => store.saveSession(session));
+    const file = join(dir, PREFERENCES_FILE);
+    const inodeBefore = statSync(file).ino;
+    await withStore(dir, (store) => store.saveFavorites(["KJV"]));
+    expect(statSync(file).ino).not.toBe(inodeBefore);
+    expect(readdirSync(dir)).toEqual([PREFERENCES_FILE]);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1, session, favorites: ["KJV"] });
+  });
+
+  it("a directory that cannot be written fails the save with PreferencesError and creates nothing", async () => {
     const blocker = join(root, "blocker");
     writeFileSync(blocker, "a file where the directory should be");
     const dir = join(blocker, "verbum");
-    await withStore(dir, (store) => store.saveSession(session));
-    await withStore(dir, (store) => store.saveFavorites(["KJV"]));
+    const errors = await withStore(dir, (store) =>
+      Effect.all([Effect.flip(store.saveSession(session)), Effect.flip(store.saveFavorites(["KJV"]))]),
+    );
+    for (const error of errors) expect(error._tag).toBe("PreferencesError");
     expect(existsSync(dir)).toBe(false);
   });
 });

@@ -19,7 +19,7 @@ import {
   type Translation,
   type TranslationId,
 } from "@/domain/translations";
-import type { CacheError, ParseError, RepoError } from "@/domain/errors";
+import type { CacheError, ParseError, PreferencesError, RepoError } from "@/domain/errors";
 import type { Passage } from "@/domain/passage";
 import type { Reference } from "@/domain/reference";
 
@@ -38,13 +38,16 @@ export interface VerbumShape {
   // The verse of the day for `date` (same date → same verse).
   readonly verseOfTheDay: (date: Date) => Effect.Effect<Passage, ParseError | RepoError>;
   // The reading session to resume (Ivan, option B), and a way to save it.
-  // Saving never fails; a missing or unreadable session is undefined.
+  // A missing or unreadable session is undefined. Saving fails with
+  // PreferencesError when the file exists but cannot be read (it is left as
+  // it is) or cannot be written; clients may ignore it.
   readonly lastSession: Effect.Effect<Session | undefined>;
-  readonly rememberSession: (session: Session) => Effect.Effect<void>;
+  readonly rememberSession: (session: Session) => Effect.Effect<void, PreferencesError>;
   // The favorite translations (roadmap v1), shown first in the picker, and a
-  // way to replace them. Never fails; unreadable favorites are an empty list.
+  // way to replace them. Unreadable favorites are an empty list; saving fails
+  // like rememberSession.
   readonly favoriteTranslations: Effect.Effect<ReadonlyArray<TranslationId>>;
-  readonly rememberFavorites: (ids: ReadonlyArray<TranslationId>) => Effect.Effect<void>;
+  readonly rememberFavorites: (ids: ReadonlyArray<TranslationId>) => Effect.Effect<void, PreferencesError>;
   // Downloads every chapter of a translation into the cache, for offline
   // reading (Ivan, 2026-12-06). Resumable: cached chapters cost nothing.
   // A chapter that fails is counted, not fatal; an unknown translation fails.

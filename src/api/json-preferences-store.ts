@@ -1,12 +1,14 @@
 // Why: ADR 0008 — preferences live in one small JSON file in the platform
 // config directory (or $VERBUM_CONFIG_DIR). Reading is Schema-checked: a
 // missing, corrupt or old file means "no saved session" and "no favorites".
-// Writing never fails the caller. The store is separate from the chapter
+// A file that exists but cannot be read is never overwritten: the save fails
+// with PreferencesError, which the app ignores. The store is separate from the chapter
 // cache, so `verbum cache clear` does not forget where you were.
 
 import { Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
 import { FileSystem, Path } from "effect";
 import { TranslationIdSchema } from "@/domain/schemas";
+import { PreferencesError } from "@/domain/errors";
 import {
   PreferencesStore,
   Session,
@@ -52,29 +54,45 @@ export const makeJsonPreferencesStore = (directory: string) =>
     // writes it back, so two saves at once must not interleave.
     const writes = yield* Semaphore.make(1);
 
-    const readPreferences = fs.readFileString(file).pipe(
-      Effect.flatMap((raw) => Effect.try(() => JSON.parse(raw) as unknown)),
-      Effect.map(toRawFile),
-      Effect.orElseSucceed(() => EMPTY),
+    // Only a missing file reads as empty (R3-002). Any other read error is a
+    // PreferencesError: a save must not overwrite a file it could not read.
+    const readPreferences: Effect.Effect<RawFile, PreferencesError> = fs.readFileString(file).pipe(
+      Effect.map((raw) => {
+        try {
+          return toRawFile(JSON.parse(raw));
+        } catch {
+          return EMPTY; // corrupt JSON: the next save replaces it
+        }
+      }),
+      Effect.catchTag("PlatformError", (error) =>
+        error.reason._tag === "NotFound"
+          ? Effect.succeed(EMPTY)
+          : Effect.fail(PreferencesError.make({ message: `cannot read ${file}: ${error.message}` })),
+      ),
     );
 
-    const update = (change: (prefs: RawFile) => RawFile) =>
-      writes.withPermits(1)(
-        readPreferences.pipe(
-          Effect.map(change),
-          Effect.flatMap((prefs) =>
-            fs.makeDirectory(directory, { recursive: true }).pipe(
-              Effect.andThen(fs.writeFileString(file, JSON.stringify(prefs, null, 2) + "\n")),
-            ),
-          ),
-          Effect.ignore,
-        ),
+    // Loads never fail the app: an unreadable file means "nothing saved".
+    const loadPreferences = Effect.orElseSucceed(readPreferences, () => EMPTY);
+
+    // Writes a temporary file next to preferences.json, then renames it over
+    // the file (R4-001): a crash mid-write leaves the old file whole.
+    const writeAtomically = (prefs: RawFile) => {
+      const temporary = path.join(directory, `${PREFERENCES_FILE}.${process.pid}.${crypto.randomUUID()}.tmp`);
+      return fs.makeDirectory(directory, { recursive: true }).pipe(
+        Effect.andThen(fs.writeFileString(temporary, JSON.stringify(prefs, null, 2) + "\n")),
+        Effect.andThen(fs.rename(temporary, file)),
+        Effect.tapError(() => Effect.ignore(fs.remove(temporary))),
+        Effect.mapError((error) => PreferencesError.make({ message: `cannot write ${file}: ${error.message}` })),
       );
+    };
+
+    const update = (change: (prefs: RawFile) => RawFile) =>
+      writes.withPermits(1)(readPreferences.pipe(Effect.map(change), Effect.flatMap(writeAtomically)));
 
     return {
-      loadSession: Effect.map(readPreferences, sessionOf),
+      loadSession: Effect.map(loadPreferences, sessionOf),
       saveSession: (session: Session) => update((prefs) => ({ ...prefs, session })),
-      loadFavorites: Effect.map(readPreferences, favoritesOf),
+      loadFavorites: Effect.map(loadPreferences, favoritesOf),
       saveFavorites: (ids: ReadonlyArray<string>) => update((prefs) => ({ ...prefs, favorites: [...ids] })),
     } satisfies PreferencesStoreShape;
   });

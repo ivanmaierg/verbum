@@ -7,6 +7,7 @@
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 import { ReferenceSchema } from "@/domain/schemas";
+import type { PreferencesError } from "@/domain/errors";
 
 // The session to resume: where the reader was, in which translation.
 export const Session = Schema.Struct({
@@ -20,14 +21,15 @@ export type Session = typeof Session.Type;
 export interface PreferencesStoreShape {
   // The saved session, or undefined when there is none or it cannot be read.
   readonly loadSession: Effect.Effect<Session | undefined>;
-  // Saves the session. Never fails: a preference that cannot be written is
-  // not worth an error on screen.
-  readonly saveSession: (session: Session) => Effect.Effect<void>;
+  // Saves the session. Fails with PreferencesError when the file exists but
+  // cannot be read (it is then left as it is) or cannot be written. The app
+  // ignores the error: a preference is not worth an error on screen.
+  readonly saveSession: (session: Session) => Effect.Effect<void, PreferencesError>;
   // The favorite translation ids (roadmap v1), in the order saved; empty when
   // there are none or they cannot be read.
   readonly loadFavorites: Effect.Effect<ReadonlyArray<string>>;
-  // Replaces the favorites. Never fails, like saveSession.
-  readonly saveFavorites: (ids: ReadonlyArray<string>) => Effect.Effect<void>;
+  // Replaces the favorites. Fails like saveSession.
+  readonly saveFavorites: (ids: ReadonlyArray<string>) => Effect.Effect<void, PreferencesError>;
 }
 
 export class PreferencesStore extends Context.Service<PreferencesStore, PreferencesStoreShape>()(

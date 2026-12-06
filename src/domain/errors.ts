@@ -48,3 +48,9 @@ export const SyncIncomplete = Schema.TaggedStruct("SyncIncomplete", {
 });
 
 export type SyncIncomplete = typeof SyncIncomplete.Type;
+
+// PreferencesError — preferences.json exists but cannot be read, or cannot be
+// written. The save is skipped; the file is never overwritten blind.
+export const PreferencesError = Schema.TaggedStruct("PreferencesError", { message: Schema.String });
+
+export type PreferencesError = typeof PreferencesError.Type;

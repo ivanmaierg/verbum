@@ -60,7 +60,8 @@ export class RememberSession extends Command.Service<RememberSession>()("verbum/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const verbum = yield* Verbum;
-      return ({ session }) => verbum.rememberSession(session).pipe(Effect.as(Component.noop));
+      // A save that fails (PreferencesError) is not worth an error on screen.
+      return ({ session }) => verbum.rememberSession(session).pipe(Effect.ignore, Effect.as(Component.noop));
     }),
   );
 }
@@ -73,7 +74,7 @@ export class RememberFavorites extends Command.Service<RememberFavorites>()("ver
     Effect.gen(function* () {
       const verbum = yield* Verbum;
       return ({ favorites }) =>
-        verbum.rememberFavorites(favorites.map(makeTranslationId)).pipe(Effect.as(Component.noop));
+        verbum.rememberFavorites(favorites.map(makeTranslationId)).pipe(Effect.ignore, Effect.as(Component.noop));
     }),
   );
 }
