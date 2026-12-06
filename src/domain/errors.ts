@@ -33,3 +33,9 @@ export const NetworkError = RepoError.cases.NetworkError;
 export const SchemaMismatch = RepoError.cases.SchemaMismatch;
 export const ChapterNotFound = RepoError.cases.ChapterNotFound;
 export const VerseNotFound = RepoError.cases.VerseNotFound;
+
+// CacheError — the chapter cache could not be cleared (`verbum cache clear`).
+// Reads never fail on the cache: a cache problem is a miss.
+export const CacheError = Schema.TaggedStruct("CacheError", { message: Schema.String });
+
+export type CacheError = typeof CacheError.Type;

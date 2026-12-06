@@ -1,7 +1,14 @@
 # 0006 — Caching strategy
 
-- Status: accepted
+- Status: accepted (built 2026-12-06, see the implementation note)
 - Date: 2026-05-09
+
+> **Implementation note (2026-12-06, Effect port phase 3).** The cache is built as an Effect Layer (`src/api/cached-bible-repository.ts`) over `KeyValueStore.layerFileSystem`. It differs from the text below in four points:
+>
+> - **Location:** the platform cache directory, not always `~/.cache`. This is `~/Library/Caches/verbum` on macOS and `$XDG_CACHE_HOME/verbum` or `~/.cache/verbum` on Linux. `VERBUM_CACHE_DIR` overrides it.
+> - **Layout:** one flat file per chapter, `v<version>-<translation>-<book>-<chapter>.json`. The key carries a cache format version. Bump it when the adapter's parsing changes, and old entries are then fetched again.
+> - **Failure:** a cache problem (unreadable, corrupt, unwritable) is a miss and never an error. An empty chapter is never cached. If the directory cannot be used at all, verbum caches in memory for that run.
+> - **`verbum cache clear`** exists.
 
 ## Context
 

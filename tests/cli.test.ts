@@ -2,10 +2,12 @@
 // with the real adapter over a stub fetch (no network).
 
 import { describe, it, expect } from "bun:test";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
+import { ChapterCache } from "@/api/cached-bible-repository";
+import { CacheError } from "@/domain/errors";
 import { run } from "@/cli/run";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
-import { jsonResponse, stubFetch } from "@/testing/stub-layers";
+import { jsonResponse, noCacheLayer, stubFetch } from "@/testing/stub-layers";
 import { captureOutput } from "@/testing/capture-output";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 import pkg from "../package.json" with { type: "json" };
@@ -13,7 +15,10 @@ import pkg from "../package.json" with { type: "json" };
 const fetch = stubFetch((url) =>
   url.endsWith("/BSB/JHN/3.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404),
 );
-const layer = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+const layer = Layer.merge(
+  HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)),
+  noCacheLayer,
+);
 const verbum = (...argv: string[]) => captureOutput(() => run(argv, layer));
 
 const JOHN_3_16 =
@@ -92,5 +97,37 @@ describe("verbum <reference>", () => {
     expect(result).toBe(0);
     expect(stdout).toContain("vod");
     expect(stdout).toContain("--format");
+  });
+});
+
+describe("verbum cache clear", () => {
+  const repoLayer = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+
+  it("clears the cache, names its location and exits 0", async () => {
+    let cleared = 0;
+    const cache = Layer.succeed(ChapterCache, {
+      location: "/tmp/verbum-test-cache",
+      clear: Effect.sync(() => {
+        cleared++;
+      }),
+    });
+    const { result, stdout } = await captureOutput(() =>
+      run(["cache", "clear"], Layer.merge(repoLayer, cache)),
+    );
+    expect(result).toBe(0);
+    expect(cleared).toBe(1);
+    expect(stdout).toBe("Cleared the chapter cache (/tmp/verbum-test-cache).\n");
+  });
+
+  it("a cache that cannot be cleared → exit 1 with the reason on stderr", async () => {
+    const cache = Layer.succeed(ChapterCache, {
+      location: "/x",
+      clear: Effect.fail(CacheError.make({ message: "permission denied" })),
+    });
+    const { result, stderr } = await captureOutput(() =>
+      run(["cache", "clear"], Layer.merge(repoLayer, cache)),
+    );
+    expect(result).toBe(1);
+    expect(stderr).toContain("could not clear the chapter cache — permission denied");
   });
 });

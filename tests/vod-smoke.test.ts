@@ -2,19 +2,19 @@
 // Layer, so no real HTTP hits CI. A fixed date makes the verse deterministic.
 
 import { describe, it, expect } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { run } from "@/cli/run";
 import { VERSE_POOL } from "@/cli/verse-pool-data";
 import { pickVerseForDate } from "@/application/verse-pool";
 import type { Chapter } from "@/domain/passage";
 import { makeTranslationId } from "@/domain/translations";
 import { NetworkError } from "@/domain/errors";
-import { failingRepositoryLayer, stubRepositoryLayer } from "@/testing/stub-layers";
+import { failingRepositoryLayer, noCacheLayer, stubRepositoryLayer } from "@/testing/stub-layers";
 import { captureOutput } from "@/testing/capture-output";
 
 // A repository whose verse text names (book, chapter, verse), so the test can
 // assert what reached stdout.
-const stubRepo = stubRepositoryLayer((_translation, book, chapter) => {
+const stubRepoOnly = stubRepositoryLayer((_translation, book, chapter) => {
   // Return a chapter with verses 1..50 so any pool entry resolves.
   const verses = Array.from({ length: 50 }, (_, i) => ({
     number: i + 1,
@@ -28,7 +28,11 @@ const stubRepo = stubRepositoryLayer((_translation, book, chapter) => {
   } satisfies Chapter);
 });
 
-const failingRepo = failingRepositoryLayer(NetworkError.make({ message: "simulated failure" }));
+const stubRepo = Layer.merge(stubRepoOnly, noCacheLayer);
+const failingRepo = Layer.merge(
+  failingRepositoryLayer(NetworkError.make({ message: "simulated failure" })),
+  noCacheLayer,
+);
 
 describe("smoke — verbum vod exit-1 path (repo failure)", () => {
   it("returns 1 and writes the network error to stderr when the repository fails", async () => {

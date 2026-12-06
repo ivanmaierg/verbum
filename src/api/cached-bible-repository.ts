@@ -1,0 +1,80 @@
+// Why: ADR 0006 — chapters never change, so a lazy on-disk cache makes repeat
+// reads instant and offline-friendly. It wraps any BibleRepository and stores
+// chapters in a KeyValueStore. The application layer does not know it exists.
+// A cache problem (unreadable, corrupt, unwritable) is a miss, never an error.
+
+import { Context, Effect, Schema } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import type { BibleRepositoryShape } from "@/application/ports/bible-repository";
+import { CacheError } from "@/domain/errors";
+import type { Chapter } from "@/domain/passage";
+import type { BookId } from "@/domain/book-id";
+import type { TranslationId } from "@/domain/translations";
+
+// Bump CACHE_VERSION when the adapter's parsing changes what a Chapter holds:
+// entries written by older versions are then ignored and fetched again.
+export const CACHE_VERSION = 1;
+
+export const cacheKey = (translationId: TranslationId, book: BookId, chapter: number): string =>
+  `v${CACHE_VERSION}-${translationId}-${book}-${chapter}.json`;
+
+const CachedChapter = Schema.Struct({
+  verses: Schema.Array(Schema.Struct({ number: Schema.Number, text: Schema.String })),
+});
+
+const decodeCached = (raw: string) =>
+  Effect.try(() => JSON.parse(raw) as unknown).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(CachedChapter)),
+  );
+
+export const makeCachedBibleRepository = (inner: BibleRepositoryShape) =>
+  Effect.gen(function* () {
+    const store = yield* KeyValueStore.KeyValueStore;
+
+    const read = (key: string) =>
+      store.get(key).pipe(
+        Effect.flatMap((raw) => (raw === undefined ? Effect.succeed(undefined) : decodeCached(raw))),
+        Effect.orElseSucceed(() => undefined),
+      );
+
+    // An empty chapter is never cached: it is more likely a parsing problem
+    // than a real chapter, and a cached miss would hide it for good.
+    const write = (key: string, chapter: Chapter) =>
+      chapter.verses.length === 0
+        ? Effect.void
+        : store.set(key, JSON.stringify({ verses: chapter.verses })).pipe(Effect.ignore);
+
+    const getChapter = (translationId: TranslationId, book: BookId, chapter: number) =>
+      Effect.gen(function* () {
+        const key = cacheKey(translationId, book, chapter);
+        const hit = yield* read(key);
+        if (hit !== undefined) {
+          const cached: Chapter = { translationId, book, chapter, verses: [...hit.verses] };
+          return cached;
+        }
+        const fresh = yield* inner.getChapter(translationId, book, chapter);
+        yield* write(key, fresh);
+        return fresh;
+      });
+
+    return { getChapter } satisfies BibleRepositoryShape;
+  });
+
+// ChapterCache — what `verbum cache clear` needs: where the cache lives and a
+// way to empty it.
+export class ChapterCache extends Context.Service<
+  ChapterCache,
+  {
+    readonly location: string;
+    readonly clear: Effect.Effect<void, CacheError>;
+  }
+>()("verbum/ChapterCache") {}
+
+export const makeChapterCache = (location: string) =>
+  Effect.gen(function* () {
+    const store = yield* KeyValueStore.KeyValueStore;
+    return {
+      location,
+      clear: store.clear.pipe(Effect.mapError((e) => CacheError.make({ message: e.message }))),
+    };
+  });

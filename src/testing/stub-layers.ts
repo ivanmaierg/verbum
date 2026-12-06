@@ -4,6 +4,7 @@
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { BibleRepository } from "@/application/ports/bible-repository";
+import { ChapterCache } from "@/api/cached-bible-repository";
 import type { Chapter } from "@/domain/passage";
 import type { RepoError } from "@/domain/errors";
 import type { BookId } from "@/domain/book-id";
@@ -14,6 +15,13 @@ type GetChapter = (
   book: BookId,
   chapter: number,
 ) => Effect.Effect<Chapter, RepoError>;
+
+// A ChapterCache that holds nothing; `clear` succeeds. For tests that run the
+// CLI (run() needs both services) but do not test the cache.
+export const noCacheLayer: Layer.Layer<ChapterCache> = Layer.succeed(ChapterCache, {
+  location: "test (no cache)",
+  clear: Effect.void,
+});
 
 export const stubRepositoryLayer = (getChapter: GetChapter): Layer.Layer<BibleRepository> =>
   Layer.succeed(BibleRepository, { getChapter });

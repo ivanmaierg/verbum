@@ -9,13 +9,14 @@ import type { TranslationId } from "@/domain/translations";
 import type { Chapter } from "@/domain/passage";
 import type { RepoError } from "@/domain/errors";
 
-export class BibleRepository extends Context.Service<
-  BibleRepository,
-  {
-    readonly getChapter: (
-      translationId: TranslationId,
-      book: BookId,
-      chapter: number,
-    ) => Effect.Effect<Chapter, RepoError>;
-  }
->()("verbum/BibleRepository") {}
+export interface BibleRepositoryShape {
+  readonly getChapter: (
+    translationId: TranslationId,
+    book: BookId,
+    chapter: number,
+  ) => Effect.Effect<Chapter, RepoError>;
+}
+
+export class BibleRepository extends Context.Service<BibleRepository, BibleRepositoryShape>()(
+  "verbum/BibleRepository",
+) {}
