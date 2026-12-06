@@ -32,13 +32,14 @@
   "type": "module",
   "scripts": {
     "test": "bun test",
+    "typecheck": "tsc --noEmit -p .",
     "build": "bun build --compile src/index.tsx --outfile verbum",
     "dev": "bun run src/index.tsx",
     "generate:banner": "bun run scripts/generate-banner.ts"
   },
   "dependencies": {
-    "@opentui/core": "^0.2.6",
-    "@opentui/react": "^0.2.6",
+    "@opentui/core": "0.9.13",
+    "@opentui/react": "0.9.13",
     "react": "^19.2.6",
     "zod": "^3.23.8"
   },
@@ -47,6 +48,7 @@
     "@types/figlet": "^1.7.0",
     "@types/node": "^25.7.0",
     "@types/react": "^19.2.14",
-    "figlet": "^1.11.0"
+    "figlet": "^1.11.0",
+    "typescript": "5.9.3"
   }
 }
