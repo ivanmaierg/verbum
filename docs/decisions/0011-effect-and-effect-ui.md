@@ -23,7 +23,7 @@ Port verbum in place to Effect 4, in phases, with a working binary after each ph
 - **Ports are Effect services.** `BibleRepository` is a `Context.Service`. Adapters are Layers (`HelloAoBibleRepositoryLayer` over `HttpClient`). Tests provide stub Layers.
 - **Repository errors are a Schema tagged union** (`RepoError`, discriminated by `_tag`). They are plain data, so they stay safe in UI state and can be encoded later. Match them with `RepoError.match` or `Effect.catchTag`.
 - **Effect `Schema` replaces Zod** at the API boundary. Zod is removed. Schemas still live only in `src/api/`. The exception is `src/domain/errors.ts`, which uses `Schema` to define the error union.
-- **Pure domain parsing keeps `Result`.** `parseReference` and `makeBookId` stay synchronous and pure. `ParseError` keeps its `kind` field until the CLI moves to `effect/cli` (Phase 2).
+- **Pure domain parsing keeps `Result`.** `parseReference` and `makeBookId` stay synchronous and pure. `ParseError` is a `Schema.TaggedUnion` too (since Phase 2), so both error unions use `_tag`.
 - **TUI target:** Effect UI components on `@effect/ui-opentui` (Phase 4). Until then, the React TUI and the argv CLI call use cases through `runAsResult` (`src/runtime/run-as-result.ts`), a temporary bridge.
 - **Versions are exact pins.** See [docs/NOTES-versions.md](../NOTES-versions.md).
 

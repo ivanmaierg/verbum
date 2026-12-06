@@ -31,8 +31,8 @@ describe("parseReference", () => {
     const result = parseReference("xyzzy 99:99");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("unknown_book");
-    if (result.error.kind === "unknown_book") {
+    expect(result.error._tag).toBe("UnknownBook");
+    if (result.error._tag === "UnknownBook") {
       expect(result.error.input).toBe("xyzzy");
     }
   });
@@ -41,35 +41,35 @@ describe("parseReference", () => {
     const result = parseReference("john abc");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("malformed_chapter_verse");
+    expect(result.error._tag).toBe("MalformedChapterVerse");
   });
 
   it("returns empty_input for an empty string", () => {
     const result = parseReference("");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("empty_input");
+    expect(result.error._tag).toBe("EmptyInput");
   });
 
   it("returns empty_input for whitespace-only string", () => {
     const result = parseReference("   ");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("empty_input");
+    expect(result.error._tag).toBe("EmptyInput");
   });
 
   it("returns malformed_chapter_verse for non-integer chapter token without colon", () => {
     const result = parseReference("john 3abc");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("malformed_chapter_verse");
+    expect(result.error._tag).toBe("MalformedChapterVerse");
   });
 
   it("returns malformed_chapter_verse for zero chapter", () => {
     const result = parseReference("john 0:16");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("malformed_chapter_verse");
+    expect(result.error._tag).toBe("MalformedChapterVerse");
   });
 
   it("parses 'john 3' to whole-chapter ref", () => {
@@ -101,13 +101,13 @@ describe("parseReference", () => {
     const result = parseReference("jhn 3x");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("malformed_chapter_verse");
+    expect(result.error._tag).toBe("MalformedChapterVerse");
   });
 
   it("rejects 'john 0' — chapter must be ≥1", () => {
     const result = parseReference("john 0");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("malformed_chapter_verse");
+    expect(result.error._tag).toBe("MalformedChapterVerse");
   });
 });

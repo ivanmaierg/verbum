@@ -69,7 +69,7 @@ describe("readerReducer", () => {
       const state: ReaderState = {
         kind: "awaiting",
         query: "",
-        parseError: { kind: "empty_input" },
+        parseError: { _tag: "EmptyInput" },
         suggestions: [],
         selectedIndex: 2,
         phase: "book",
@@ -142,7 +142,7 @@ describe("readerReducer", () => {
       expect(next.kind).toBe("awaiting");
       if (next.kind !== "awaiting") return;
       expect(next.parseError).not.toBeNull();
-      expect(next.parseError?.kind).toBe("malformed_chapter_verse");
+      expect(next.parseError?._tag).toBe("MalformedChapterVerse");
     });
 
     it("stays awaiting with parseError for empty query", () => {
@@ -150,7 +150,7 @@ describe("readerReducer", () => {
       const next = dispatch(state, { type: "QuerySubmitted" });
       expect(next.kind).toBe("awaiting");
       if (next.kind !== "awaiting") return;
-      expect(next.parseError?.kind).toBe("empty_input");
+      expect(next.parseError?._tag).toBe("EmptyInput");
     });
 
     it("is a no-op when not awaiting", () => {
@@ -441,7 +441,7 @@ describe("readerReducer", () => {
 
   function makeAwaiting(overrides: Partial<{
     query: string;
-    parseError: null | { kind: string };
+    parseError: null | { _tag: string };
     suggestions: BookSuggestion[];
     selectedIndex: number;
     phase: "book" | "chapter";

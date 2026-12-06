@@ -125,7 +125,7 @@ export function parseVerse(raw: unknown): Result<Verse, ParseError> {
 
 ## Rule 5 — Errors are discriminated unions with a `kind` field — no error class hierarchies
 
-> **ADR 0011 (2026-12-06):** Repository errors are a `Schema.TaggedUnion` discriminated by `_tag` (plain data, no classes). `ParseError` keeps `kind` until Phase 2 of the port.
+> **ADR 0011 (2026-12-06):** Errors (`ParseError`, `RepoError`) are `Schema.TaggedUnion`s discriminated by `_tag`: plain data, no classes. Match them with their exhaustive `.match`.
 
 ```ts
 // ❌ AVOID

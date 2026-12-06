@@ -41,7 +41,7 @@ describe("smoke — xyzzy 99:99 unknown-book error path", () => {
     const result = parseReference("xyzzy 99:99");
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error.kind).toBe("unknown_book");
+    expect(result.error._tag).toBe("UnknownBook");
   });
 
   it("renderParseError output is non-empty and names 'xyzzy'", () => {
