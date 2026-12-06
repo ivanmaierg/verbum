@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { bottomTitleFor } from "@/tui/reader/reader-screen";
+import { bottomTitleFor } from "@/tui/reader/reader-text";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import type { Reference } from "@/domain/reference";
 import type { BookSuggestion } from "@/domain/book-suggestions";

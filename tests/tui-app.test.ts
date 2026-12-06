@@ -1,0 +1,105 @@
+// Why: the TUI app end to end on OpenTUI's test renderer (real frames, no
+// terminal): welcome → palette → typed reference → chapter loaded, with the
+// real adapter over a stub fetch.
+
+import { describe, it, expect } from "bun:test";
+import { Effect, Layer } from "effect";
+import { OpenTuiTest } from "@effect/ui-opentui/testing";
+import { App } from "@/tui/app/app";
+import { FetchChapter } from "@/tui/app/fetch-chapter";
+import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
+import { jsonResponse, stubFetch } from "@/testing/stub-layers";
+import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
+
+const fetch = stubFetch((url) =>
+  url.endsWith("/BSB/JHN/3.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404),
+);
+const appLayer = FetchChapter.layer.pipe(
+  Layer.provide(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer))),
+);
+
+const runApp = <A>(script: (app: Effect.Success<ReturnType<typeof mountApp>>) => Effect.Effect<A>) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const app = yield* mountApp();
+      return yield* script(app);
+    }).pipe(Effect.scoped, Effect.provide(appLayer)),
+  );
+
+const mountApp = () => OpenTuiTest.mount(App, { columns: 100 }, { width: 100, height: 30 });
+
+// Waits until the frame contains `text` (the fetch runs on a fiber).
+const frameWith = (app: Effect.Success<ReturnType<typeof mountApp>>, text: string) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 50; i++) {
+      const frame = yield* app.render;
+      if (frame.includes(text)) return frame;
+      yield* Effect.sleep("20 millis");
+    }
+    return yield* app.render;
+  });
+
+describe("TUI app (OpenTUI test renderer)", () => {
+  it("shows the welcome screen first", async () => {
+    const frame = await runApp((app) => app.render);
+    expect(frame).toContain("any key to start");
+  });
+
+  it("any key opens the palette", async () => {
+    const frame = await runApp((app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("x");
+        return yield* frameWith(app, "Type a reference");
+      }),
+    );
+    expect(frame).toContain("Type a reference, press Enter");
+  });
+
+  it("typing 'john 3' + Enter loads the chapter", async () => {
+    const frame = await runApp((app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("x");
+        yield* app.settle;
+        yield* app.typeText("john 3");
+        yield* app.settle;
+        yield* app.pressEnter;
+        return yield* frameWith(app, "Nicodemus");
+      }),
+    );
+    expect(frame).toContain("Nicodemus");
+    expect(frame).toContain("JHN 3");
+  });
+
+  // The stub API has no John 4, so `n` from John 3 ends on the 404 message.
+  it("n after a chapter loads the next one (404 → last chapter reached)", async () => {
+    const frame = await runApp((app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("x");
+        yield* app.settle;
+        yield* app.typeText("john 3");
+        yield* app.pressEnter;
+        yield* frameWith(app, "Nicodemus");
+        yield* app.pressKey("n");
+        return yield* frameWith(app, "last chapter reached");
+      }),
+    );
+    expect(frame).toContain("last chapter reached");
+    expect(frame).toContain("JHN 4");
+  });
+
+  it("follows the terminal width: the reading box shrinks on resize", async () => {
+    const widths = await runApp((app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("x");
+        const wide = yield* frameWith(app, "Type a reference");
+        yield* app.resize(60, 30);
+        yield* app.settle;
+        const narrow = yield* app.render;
+        const boxTop = (frame: string) => frame.split("\n").find((l) => l.includes("verbum")) ?? "";
+        return { wide: boxTop(wide).trim().length, narrow: boxTop(narrow).trim().length };
+      }),
+    );
+    expect(widths.wide).toBe(70); // min(70, 100 - 4)
+    expect(widths.narrow).toBe(56); // min(70, 60 - 4)
+  });
+});

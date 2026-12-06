@@ -33,7 +33,7 @@ jobs:
         run: bun test
 
       - name: Compile binary
-        run: bun build --compile src/index.tsx --outfile ./verbum
+        run: bun build --compile src/index.ts --outfile ./verbum
 
       - name: Smoke — john 3:16 (happy path, real HTTP)
         run: |

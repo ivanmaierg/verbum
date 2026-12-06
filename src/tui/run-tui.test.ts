@@ -1,0 +1,69 @@
+import { describe, it, expect } from "bun:test";
+import { terminalProblem } from "@/tui/run-tui";
+import { isStaleResult } from "@/tui/app/app";
+import type { ReaderState } from "@/tui/reader/reader-reducer";
+import type { Reference } from "@/domain/reference";
+
+describe("terminalProblem (TUI start guard)", () => {
+  it("refuses a non-TTY stdout", () => {
+    expect(terminalProblem({ isTTY: false, columns: 100, rows: 40 })).toBe(
+      "verbum: interactive TUI requires a TTY — run without piping",
+    );
+  });
+
+  it("refuses a terminal smaller than 60×20 and names the size", () => {
+    expect(terminalProblem({ isTTY: true, columns: 59, rows: 40 })).toBe(
+      "verbum: terminal too small (minimum 60×20, current 59×40)",
+    );
+    expect(terminalProblem({ isTTY: true, columns: 80, rows: 19 })).toContain("current 80×19");
+  });
+
+  it("accepts a 60×20 TTY", () => {
+    expect(terminalProblem({ isTTY: true, columns: 60, rows: 20 })).toBeNull();
+  });
+});
+
+describe("isStaleResult (fetch results apply only to the load they answer)", () => {
+  const ref = (book: string, chapter: number): Reference => ({
+    book: book as import("@/domain/book-id").BookId,
+    chapter,
+    verses: { start: 1, end: 1 },
+  });
+  const loadingJohn3: ReaderState = { kind: "loading", ref: ref("JHN", 3), intent: "view" };
+
+  it("a result for the chapter being loaded is not stale", () => {
+    expect(
+      isStaleResult(loadingJohn3, {
+        type: "PassageFetched",
+        passage: { reference: ref("JHN", 3), verses: [] },
+      }),
+    ).toBe(false);
+    expect(
+      isStaleResult(loadingJohn3, {
+        type: "FetchFailed",
+        ref: ref("JHN", 3),
+        reason: { _tag: "NetworkError", message: "x" },
+      }),
+    ).toBe(false);
+  });
+
+  it("a result for another chapter, or when nothing loads, is stale", () => {
+    expect(
+      isStaleResult(loadingJohn3, {
+        type: "PassageFetched",
+        passage: { reference: ref("GEN", 1), verses: [] },
+      }),
+    ).toBe(true);
+    expect(
+      isStaleResult({ ...loadingJohn3, ref: ref("JHN", 4) }, {
+        type: "FetchFailed",
+        ref: ref("JHN", 3),
+        reason: { _tag: "NetworkError", message: "x" },
+      }),
+    ).toBe(true);
+  });
+
+  it("other actions are never stale", () => {
+    expect(isStaleResult(loadingJohn3, { type: "CursorMovedDown" })).toBe(false);
+  });
+});
