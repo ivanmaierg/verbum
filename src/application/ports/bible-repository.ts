@@ -17,6 +17,17 @@ export interface BibleRepositoryShape {
   ) => Effect.Effect<Chapter, RepoError>;
   // Every translation the source offers, sorted by language then name.
   readonly getTranslations: () => Effect.Effect<ReadonlyArray<Translation>, RepoError>;
+  // The books a translation has and their chapter ranges (for `verbum sync`).
+  // An unknown translation fails with TranslationNotFound.
+  readonly getBooks: (translationId: TranslationId) => Effect.Effect<ReadonlyArray<BookRange>, RepoError>;
+}
+
+// BookRange — one book of a translation. `id` is the source's USFM id; it
+// may be a book verbum cannot open yet (deuterocanon), so it is a string.
+export interface BookRange {
+  readonly id: string;
+  readonly firstChapter: number;
+  readonly lastChapter: number;
 }
 
 export class BibleRepository extends Context.Service<BibleRepository, BibleRepositoryShape>()(

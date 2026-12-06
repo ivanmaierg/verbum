@@ -1,14 +1,18 @@
 // Why: the CLI is an effect/cli command tree. effect/cli parses argv, prints
 // --help and --version, and rejects bad flags; the handlers are Effect
 // programs that call use cases and fail with ParseError, RepoError or
-// CacheError. run.ts maps those failures to exit codes — ADR 0011.
+// CacheError (or SyncIncomplete). run.ts maps those failures to exit codes —
+// ADR 0011.
 
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type { Passage } from "@/domain/passage";
 import { parseReference } from "@/domain/reference";
 import type { Result } from "@/domain/result";
-import { renderPassageAs, type OutputFormat } from "@/cli/render";
+import { renderPassageAs, renderSyncDone, renderSyncProgress, type OutputFormat } from "@/cli/render";
+import { isSpinnerEnabled } from "@/cli/loading";
+import { SyncIncomplete } from "@/domain/errors";
+import { makeTranslationId } from "@/domain/translations";
 import { withLoading } from "@/cli/loading";
 import { Verbum } from "@/core/verbum";
 
@@ -60,6 +64,30 @@ export const makeVerbumCommand = (now: () => Date) => {
     }),
   ).pipe(Command.withDescription("Delete every cached chapter."));
 
+  // verbum sync <translation> — download a whole translation for offline
+  // reading (Ivan, 2026-12-06). Progress goes to stderr on a TTY only; the
+  // summary goes to stdout. Running it again resumes from the cache.
+  const translation = Argument.String("translation").pipe(
+    Argument.withDescription('A translation id, for example "BSB" or "ENGWEBP" (press t in the reader to browse them).'),
+  );
+  const sync = Command.make("sync", { translation }, (config) =>
+    Effect.gen(function* () {
+      const verbum = yield* Verbum;
+      const id = makeTranslationId(config.translation);
+      const tty = process.stderr.isTTY === true && isSpinnerEnabled(process.stderr);
+      const report = yield* verbum.syncTranslation(id, (done, total) =>
+        tty ? Effect.sync(() => void process.stderr.write(renderSyncProgress(config.translation, done, total))) : Effect.void,
+      );
+      if (tty) yield* Effect.sync(() => void process.stderr.write("\r\x1b[K"));
+      if (report.failed.length > 0) {
+        return yield* Effect.fail(SyncIncomplete.make({ translationId: config.translation, failed: [...report.failed] }));
+      }
+      yield* Effect.sync(() => {
+        process.stdout.write(renderSyncDone(config.translation, report.chapters, report.skippedBooks) + "\n");
+      });
+    }),
+  ).pipe(Command.withDescription("Download every chapter of a translation for offline reading."));
+
   const cacheCommand = Command.make("cache").pipe(
     Command.withDescription("Manage the on-disk chapter cache."),
     Command.withSubcommands([cacheClear]),
@@ -75,6 +103,6 @@ export const makeVerbumCommand = (now: () => Date) => {
     Command.withDescription(
       "Read the Bible from your terminal. Run verbum without arguments to open the reader (TUI).",
     ),
-    Command.withSubcommands([vod, cacheCommand]),
+    Command.withSubcommands([vod, sync, cacheCommand]),
   );
 };

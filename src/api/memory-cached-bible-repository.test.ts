@@ -24,6 +24,7 @@ function countingRepo(answer: (chapter: number) => Effect.Effect<Chapter, RepoEr
   const calls: number[] = [];
   const repo: BibleRepositoryShape = {
     getTranslations: () => Effect.succeed([]),
+    getBooks: () => Effect.succeed([]),
     getChapter: (_t, _b, chapter) =>
       Effect.suspend(() => {
         calls.push(chapter);
@@ -54,6 +55,7 @@ describe("makeMemoryCachedBibleRepository", () => {
     const seen: unknown[] = [];
     const inner: BibleRepositoryShape = {
       getTranslations: () => Effect.succeed([]),
+      getBooks: () => Effect.succeed([]),
       getChapter: (t, b, c) =>
         Effect.sync(() => {
           seen.push([t, b, c]);

@@ -39,3 +39,12 @@ export const VerseNotFound = RepoError.cases.VerseNotFound;
 export const CacheError = Schema.TaggedStruct("CacheError", { message: Schema.String });
 
 export type CacheError = typeof CacheError.Type;
+
+// SyncIncomplete — `verbum sync` finished but some chapters failed; running
+// it again fetches only the missing ones.
+export const SyncIncomplete = Schema.TaggedStruct("SyncIncomplete", {
+  translationId: Schema.String,
+  failed: Schema.Array(Schema.String),
+});
+
+export type SyncIncomplete = typeof SyncIncomplete.Type;

@@ -6,11 +6,12 @@
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { BibleRepository } from "@/application/ports/bible-repository";
-import { ChapterNotFound, NetworkError, SchemaMismatch } from "@/domain/errors";
+import { ChapterNotFound, NetworkError, SchemaMismatch, RepoError } from "@/domain/errors";
 import type { Chapter, Verse } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
 import { makeTranslationId, type Translation, type TranslationId } from "@/domain/translations";
 import {
+  RawBooksResponseSchema,
   RawChapterResponseSchema,
   RawTranslationsResponseSchema,
   RawVerseSchema,
@@ -31,6 +32,7 @@ function toVerseText(items: RawVerse["content"]): string {
 const isRawVerse = Schema.is(RawVerseSchema);
 const decodeChapter = Schema.decodeUnknownEffect(RawChapterResponseSchema);
 const decodeTranslations = Schema.decodeUnknownEffect(RawTranslationsResponseSchema);
+const decodeBooks = Schema.decodeUnknownEffect(RawBooksResponseSchema);
 
 export const makeHelloAoBibleRepository = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
@@ -93,7 +95,29 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
       );
     });
 
-  return { getChapter, getTranslations };
+  const getBooks = (translationId: TranslationId) =>
+    Effect.gen(function* () {
+      const res = yield* client
+        .get(`${BASE_URL}/${translationId}/books.json`)
+        .pipe(Effect.mapError((e) => NetworkError.make({ message: e.message })));
+      if (res.status === 404) return yield* Effect.fail(RepoError.cases.TranslationNotFound.make({ id: translationId }));
+      if (res.status < 200 || res.status >= 300) {
+        return yield* Effect.fail(NetworkError.make({ message: `HTTP ${res.status}` }));
+      }
+      const json = yield* res.json.pipe(
+        Effect.mapError((e) => NetworkError.make({ message: e.message })),
+      );
+      const parsed = yield* decodeBooks(json).pipe(
+        Effect.mapError((e) => SchemaMismatch.make({ details: e.message })),
+      );
+      return parsed.books.map((b) => ({
+        id: b.id,
+        firstChapter: b.firstChapterNumber,
+        lastChapter: b.lastChapterNumber,
+      }));
+    });
+
+  return { getChapter, getTranslations, getBooks };
 });
 
 export const HelloAoBibleRepositoryLayer = Layer.effect(BibleRepository, makeHelloAoBibleRepository);

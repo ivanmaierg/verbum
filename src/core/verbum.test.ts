@@ -177,6 +177,7 @@ describe("wired read chain: memory → disk → network, with prefetch", () => {
         // The network answers chapter 3 at once and holds chapter 4 until the gate opens.
         const network: BibleRepositoryShape = {
           getTranslations: () => Effect.succeed([]),
+          getBooks: () => Effect.succeed([]),
           getChapter: (translationId, b, chapter) =>
             Effect.suspend(() => {
               asked.push(chapter);
