@@ -8,12 +8,12 @@ import type { BookId } from "@/domain/book-id";
 import type { TranslationId } from "@/domain/translations";
 import { RawChapterResponseSchema, RawVerseSchema } from "@/api/schemas";
 
-// toVerseText — joins only string segments, strips { noteId } footnote refs.
-// Option A from the proposal: footnotes are out of v1 scope — R8 (REQ-8).
+// toVerseText — joins text segments (plain strings and { text } items), strips
+// { noteId } footnote refs. Footnotes are out of v1 scope — R8 (REQ-8).
 // Not exported outside src/api/ — R4.
-function toVerseText(items: Array<string | { noteId: number }>): string {
+function toVerseText(items: Array<string | { noteId: number } | { text: string }>): string {
   return items
-    .filter((x): x is string => typeof x === "string")
+    .flatMap((x) => (typeof x === "string" ? [x] : "text" in x ? [x.text] : []))
     .join(" ")
     .trim();
 }

@@ -5,10 +5,13 @@
 
 import { z } from "zod";
 
-// verse.content is a mixed array: string segments + { noteId } footnote refs.
+// verse.content is a mixed array: string segments, { noteId } footnote refs,
+// and { text, wordsOfJesus? } formatted segments (red-letter text). The API
+// added the formatted shape without notice; rejecting it dropped whole verses.
 export const RawVerseContentItemSchema = z.union([
   z.string(),
   z.object({ noteId: z.number() }),
+  z.object({ text: z.string(), wordsOfJesus: z.boolean().optional() }).passthrough(),
 ]);
 
 export const RawVerseSchema = z.object({

@@ -81,6 +81,21 @@ describe("createHelloAoBibleRepository", () => {
       expect(v16!.text).not.toContain("noteId");
       expect(typeof v16!.text).toBe("string");
     });
+
+    it("keeps verses whose content uses { text, wordsOfJesus } items (red-letter verses)", async () => {
+      const repo = createHelloAoBibleRepository();
+      const result = await repo.getChapter(bsb, jhn, 3);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      // John 3 has 36 verses; 3, 5, 10, 12, 16 and 19 carry wordsOfJesus items.
+      expect(result.value.verses.map((v) => v.number)).toEqual(
+        Array.from({ length: 36 }, (_, i) => i + 1),
+      );
+      const v16 = result.value.verses.find((v) => v.number === 16);
+      expect(v16!.text).toBe(
+        "For God so loved the world that He gave His one and only Son, that everyone who believes in Him shall not perish but have eternal life.",
+      );
+    });
   });
 
   describe("error paths", () => {
