@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect";
 import { OpenTuiHost } from "@effect/ui-opentui";
 import { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
 
 export const MIN_COLUMNS = 60;
 export const MIN_ROWS = 20;
@@ -47,7 +47,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
   await Effect.runPromise(
     program.pipe(
       Effect.provide(
-        Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer).pipe(
+        Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
           Layer.provideMerge(layer),
         ),
       ),

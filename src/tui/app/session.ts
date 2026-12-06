@@ -45,6 +45,19 @@ export function sessionToSave(prev: ReaderState, next: ReaderState): Session | u
   return after !== undefined && !sameSession(sessionOf(prev), after) ? after : undefined;
 }
 
+// favoritesToSave — the favorites to write after a transition: the new list
+// when a toggle changed it, undefined otherwise. Loading the saved favorites
+// into the picker (status loading → ready) is not a change to write.
+export function favoritesToSave(prev: ReaderState, next: ReaderState): ReadonlyArray<string> | undefined {
+  if (prev.kind !== "loaded" || next.kind !== "loaded") return undefined;
+  const before = prev.translationPicker;
+  const after = next.translationPicker;
+  if (before === null || after === null || before.status !== "ready") return undefined;
+  const same =
+    before.favorites.length === after.favorites.length && before.favorites.every((id, i) => id === after.favorites[i]);
+  return same ? undefined : after.favorites;
+}
+
 // withCurrentTranslation — a reference opened from the palette keeps the
 // translation being read (the reducer seeds the default one).
 export function withCurrentTranslation(

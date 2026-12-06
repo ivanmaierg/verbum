@@ -13,17 +13,20 @@ export const VERSES_PER_PAGE = 15;
 
 type TranslationFields = { translationId: TranslationId; translationName: string };
 
-export function recomputeVisible(items: Translation[], query: string): Translation[] {
+const MAX_VISIBLE = 50;
+
+// recomputeVisible — the picker rows: the translations that match the query,
+// favorites first (both groups keep the list's order), at most 50.
+export function recomputeVisible(
+  items: Translation[],
+  query: string,
+  favorites: readonly TranslationId[] = [],
+): Translation[] {
   const q = query.trim().toLowerCase();
-  if (q === "") return items.slice(0, 50);
-  const out: Translation[] = [];
-  for (const t of items) {
-    if (`${t.name} ${t.languageEnglishName}`.toLowerCase().includes(q)) {
-      out.push(t);
-      if (out.length >= 50) break;
-    }
-  }
-  return out;
+  const matches =
+    q === "" ? items : items.filter((t) => `${t.name} ${t.languageEnglishName}`.toLowerCase().includes(q));
+  const isFavorite = (t: Translation) => favorites.includes(t.id);
+  return [...matches.filter(isFavorite), ...matches.filter((t) => !isFavorite(t))].slice(0, MAX_VISIBLE);
 }
 
 export function withTranslation<T extends TranslationFields>(base: T, src: TranslationFields): T {
@@ -289,13 +292,16 @@ const handlers = {
 
   TranslationPickerOpened: (s: ReaderState, _a: Extract<ReaderAction, { type: "TranslationPickerOpened" }>): ReaderState => {
     if (s.kind !== "loaded" || s.translationPicker !== null) return s;
-    return { ...s, translationPicker: { status: "loading", query: "", items: [], visibleItems: [], selectedIndex: 0 } };
+    return { ...s, translationPicker: { status: "loading", query: "", items: [], visibleItems: [], selectedIndex: 0, favorites: [] } };
   },
 
   TranslationsFetched: (s: ReaderState, a: Extract<ReaderAction, { type: "TranslationsFetched" }>): ReaderState => {
     if (s.kind !== "loaded" || s.translationPicker === null) return s;
-    const visibleItems = recomputeVisible(a.translations, "");
-    return { ...s, translationPicker: { status: "ready", query: "", items: a.translations, visibleItems, selectedIndex: 0 } };
+    const visibleItems = recomputeVisible(a.translations, "", a.favorites);
+    return {
+      ...s,
+      translationPicker: { status: "ready", query: "", items: a.translations, visibleItems, selectedIndex: 0, favorites: a.favorites },
+    };
   },
 
   TranslationFetchFailed: (s: ReaderState, _a: Extract<ReaderAction, { type: "TranslationFetchFailed" }>): ReaderState => {
@@ -305,7 +311,7 @@ const handlers = {
 
   TranslationPickerQueryTyped: (s: ReaderState, a: Extract<ReaderAction, { type: "TranslationPickerQueryTyped" }>): ReaderState => {
     if (s.kind !== "loaded" || s.translationPicker === null) return s;
-    const visibleItems = recomputeVisible(s.translationPicker.items, a.query);
+    const visibleItems = recomputeVisible(s.translationPicker.items, a.query, s.translationPicker.favorites);
     return { ...s, translationPicker: { ...s.translationPicker, query: a.query, visibleItems, selectedIndex: 0 } };
   },
 
@@ -330,6 +336,21 @@ const handlers = {
   TranslationPickerDismissed: (s: ReaderState, _a: Extract<ReaderAction, { type: "TranslationPickerDismissed" }>): ReaderState => {
     if (s.kind !== "loaded" || s.translationPicker === null) return s;
     return { ...s, translationPicker: null };
+  },
+
+  // Adds or removes the highlighted translation from the favorites. The
+  // picker stays open; the highlight follows the translation to its new row.
+  TranslationFavoriteToggled: (s: ReaderState, _a: Extract<ReaderAction, { type: "TranslationFavoriteToggled" }>): ReaderState => {
+    if (s.kind !== "loaded" || s.translationPicker === null || s.translationPicker.status !== "ready") return s;
+    const picker = s.translationPicker;
+    const chosen = picker.visibleItems[picker.selectedIndex];
+    if (chosen === undefined) return s;
+    const favorites = picker.favorites.includes(chosen.id)
+      ? picker.favorites.filter((id) => id !== chosen.id)
+      : [...picker.favorites, chosen.id];
+    const visibleItems = recomputeVisible(picker.items, picker.query, favorites);
+    const selectedIndex = Math.max(visibleItems.findIndex((t) => t.id === chosen.id), 0);
+    return { ...s, translationPicker: { ...picker, favorites, visibleItems, selectedIndex } };
   },
 } satisfies {
   [K in ReaderAction["type"]]: (

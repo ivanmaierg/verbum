@@ -1059,7 +1059,7 @@ describe("readerReducer", () => {
       cursorIndex: 0,
       pageStartIndex: 0,
       versePicker: null,
-      translationPicker: { status: "loading", query: "", items: [], visibleItems: [], selectedIndex: 0 },
+      translationPicker: { status: "loading", query: "", items: [], visibleItems: [], selectedIndex: 0, favorites: [] },
       translationId: BSB_TRANSLATION_ID,
       translationName: BSB_TRANSLATION_NAME,
     };
@@ -1073,7 +1073,7 @@ describe("readerReducer", () => {
       cursorIndex: 0,
       pageStartIndex: 0,
       versePicker: null,
-      translationPicker: { status: "ready", query: "", items, visibleItems: items.slice(0, 50), selectedIndex: 0 },
+      translationPicker: { status: "ready", query: "", items, visibleItems: items.slice(0, 50), selectedIndex: 0, favorites: [] },
       translationId: BSB_TRANSLATION_ID,
       translationName: BSB_TRANSLATION_NAME,
     };
@@ -1084,7 +1084,7 @@ describe("readerReducer", () => {
       const state = makeLoaded(mockPassage, 0, 0);
       const next = dispatch(state, { type: "TranslationPickerOpened" });
       if (next.kind !== "loaded") throw new Error("expected loaded");
-      expect(next.translationPicker).toEqual({ status: "loading", query: "", items: [], visibleItems: [], selectedIndex: 0 });
+      expect(next.translationPicker).toEqual({ status: "loading", query: "", items: [], visibleItems: [], selectedIndex: 0, favorites: [] });
     });
 
     it("is a no-op in awaiting", () => {
@@ -1108,7 +1108,7 @@ describe("readerReducer", () => {
   describe("TranslationsFetched", () => {
     it("sets status to ready with sorted items and selectedIndex 0", () => {
       const state = makeLoadedWithPicker();
-      const next = dispatch(state, { type: "TranslationsFetched", translations: fakeTranslations });
+      const next = dispatch(state, { type: "TranslationsFetched", translations: fakeTranslations, favorites: [] });
       if (next.kind !== "loaded") throw new Error("expected loaded");
       expect(next.translationPicker?.status).toBe("ready");
       expect(next.translationPicker?.selectedIndex).toBe(0);
@@ -1123,14 +1123,14 @@ describe("readerReducer", () => {
         textDirection: "ltr" as const,
       }));
       const state = makeLoadedWithPicker();
-      const next = dispatch(state, { type: "TranslationsFetched", translations: many });
+      const next = dispatch(state, { type: "TranslationsFetched", translations: many, favorites: [] });
       if (next.kind !== "loaded") throw new Error("expected loaded");
       expect(next.translationPicker?.visibleItems.length).toBeLessThanOrEqual(50);
     });
 
     it("is a no-op when picker is null", () => {
       const state = makeLoaded(mockPassage, 0, 0);
-      const next = dispatch(state, { type: "TranslationsFetched", translations: fakeTranslations });
+      const next = dispatch(state, { type: "TranslationsFetched", translations: fakeTranslations, favorites: [] });
       expect(next).toBe(state);
     });
   });
@@ -1261,6 +1261,100 @@ describe("readerReducer", () => {
       const state = makeLoadedReady([]);
       const next = dispatch(state, { type: "TranslationPickerAccepted" });
       expect(next).toBe(state);
+    });
+  });
+
+  // Favorite translations (roadmap v1, docs/ui-sketches.md): favorites come
+  // first in the picker; Tab toggles the highlighted one; the picker stays open.
+  describe("favorite translations", () => {
+    const KJV = makeTranslationId("KJV");
+    const LSG = makeTranslationId("LSG");
+    const BSB = makeTranslationId("BSB");
+    const ids = (s: ReaderState) =>
+      s.kind === "loaded" && s.translationPicker ? s.translationPicker.visibleItems.map((t) => String(t.id)) : [];
+    const picker = (s: ReaderState) => {
+      if (s.kind !== "loaded" || s.translationPicker === null) throw new Error("expected an open picker");
+      return s.translationPicker;
+    };
+    const fetchedWith = (favorites: typeof KJV[]) =>
+      dispatch(makeLoadedWithPicker(), { type: "TranslationsFetched", translations: fakeTranslations, favorites });
+
+    it("TranslationsFetched lists the saved favorites first, the rest in their order", () => {
+      const next = fetchedWith([BSB]);
+      expect(ids(next)).toEqual(["BSB", "KJV", "LSG"]);
+      expect(picker(next).favorites).toEqual([BSB]);
+      expect(picker(next).selectedIndex).toBe(0);
+    });
+
+    it("with no favorites the order is unchanged", () => {
+      expect(ids(fetchedWith([]))).toEqual(["KJV", "LSG", "BSB"]);
+    });
+
+    it("a saved favorite that the source no longer lists is kept but not shown", () => {
+      const gone = makeTranslationId("GONE");
+      const next = fetchedWith([gone, LSG]);
+      expect(ids(next)).toEqual(["LSG", "KJV", "BSB"]);
+      expect(picker(next).favorites).toEqual([gone, LSG]);
+    });
+
+    it("TranslationFavoriteToggled marks the highlighted translation, moves it up and keeps it highlighted", () => {
+      const onLsg = dispatch(fetchedWith([]), { type: "TranslationPickerMovedDown" });
+      const next = dispatch(onLsg, { type: "TranslationFavoriteToggled" });
+      expect(picker(next).favorites).toEqual([LSG]);
+      expect(ids(next)).toEqual(["LSG", "KJV", "BSB"]);
+      expect(picker(next).selectedIndex).toBe(0);
+      expect(picker(next).status).toBe("ready");
+    });
+
+    it("toggling a favorite again removes it and keeps it highlighted", () => {
+      const next = dispatch(fetchedWith([BSB]), { type: "TranslationFavoriteToggled" });
+      expect(picker(next).favorites).toEqual([]);
+      expect(ids(next)).toEqual(["KJV", "LSG", "BSB"]);
+      expect(picker(next).selectedIndex).toBe(2);
+    });
+
+    it("a new favorite goes after the existing ones in the saved list", () => {
+      const next = dispatch(fetchedWith([BSB]), { type: "TranslationPickerMovedDown" });
+      expect(picker(dispatch(next, { type: "TranslationFavoriteToggled" })).favorites).toEqual([BSB, KJV]);
+    });
+
+    it("filtering keeps favorites first among the matches", () => {
+      const next = dispatch(fetchedWith([BSB]), { type: "TranslationPickerQueryTyped", query: "english" });
+      expect(ids(next)).toEqual(["BSB", "KJV"]);
+    });
+
+    it("toggling while filtered keeps the filter", () => {
+      const filtered = dispatch(fetchedWith([]), { type: "TranslationPickerQueryTyped", query: "english" });
+      const next = dispatch(dispatch(filtered, { type: "TranslationPickerMovedDown" }), { type: "TranslationFavoriteToggled" });
+      expect(picker(next).query).toBe("english");
+      expect(ids(next)).toEqual(["BSB", "KJV"]);
+      expect(picker(next).selectedIndex).toBe(0);
+    });
+
+    it("is a no-op when the picker is not ready, has no match, or is closed", () => {
+      const loadingPicker = makeLoadedWithPicker();
+      expect(dispatch(loadingPicker, { type: "TranslationFavoriteToggled" })).toBe(loadingPicker);
+      const noMatch = dispatch(fetchedWith([]), { type: "TranslationPickerQueryTyped", query: "zzz" });
+      expect(dispatch(noMatch, { type: "TranslationFavoriteToggled" })).toBe(noMatch);
+      const closed = makeLoaded(mockPassage, 0, 0);
+      expect(dispatch(closed, { type: "TranslationFavoriteToggled" })).toBe(closed);
+    });
+
+    it("favorites count toward the 50-row cap but always come first", () => {
+      const many: Translation[] = Array.from({ length: 80 }, (_, i) => ({
+        id: makeTranslationId(`T${i}`),
+        name: `Translation ${i}`,
+        language: "en",
+        languageEnglishName: "English",
+        textDirection: "ltr" as const,
+      }));
+      const next = dispatch(makeLoadedWithPicker(), {
+        type: "TranslationsFetched",
+        translations: many,
+        favorites: [makeTranslationId("T79")],
+      });
+      expect(ids(next).length).toBe(50);
+      expect(ids(next)[0]).toBe("T79");
     });
   });
 

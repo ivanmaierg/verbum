@@ -470,7 +470,7 @@ Ivan's decisions (2026-12-06): Effect + Effect UI + `@effect/ui-opentui` (§8 D2
 Known follow-ups:
 
 - Done: `ReaderState`, `ReaderAction` and the dimmed page have full Schemas (`src/tui/reader/reader-state.ts`); the types derive from them.
-- Favorite translations (roadmap v1) are not built.
+- Done: favorite translations (roadmap v1). They live in `preferences.json` (ADR 0008); the picker lists them first with a ★, and `Tab` toggles one.
 - The binary is about 76 MB (Bun runtime embedded); CLI start-up is about 0.1 s because the TUI loads lazily.
 
 ## Appendix: spikes run for this plan (scratch only, not in the repo)

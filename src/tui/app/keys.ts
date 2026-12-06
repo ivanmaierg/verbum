@@ -46,11 +46,13 @@ const READER_KEYS: Record<string, ReaderAction> = {
 };
 
 // The translation picker: the filter input takes letters (q included, since
-// language names such as Quechua have one) and Enter; these keys move.
+// language names such as Quechua have one) and Enter; these keys move. Tab
+// toggles the favorite: a letter such as f would block typing "French".
 const TRANSLATION_PICKER_KEYS: Record<string, ReaderAction> = {
   escape: { type: "TranslationPickerDismissed" },
   up: { type: "TranslationPickerMovedUp" },
   down: { type: "TranslationPickerMovedDown" },
+  tab: { type: "TranslationFavoriteToggled" },
 };
 
 // messageForKey — undefined means "not ours": the key goes on to the focused

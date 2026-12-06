@@ -18,6 +18,8 @@ export const TranslationPickerSubStateSchema = Schema.Struct({
   items: Schema.mutable(Schema.Array(TranslationSchema)),
   visibleItems: Schema.mutable(Schema.Array(TranslationSchema)),
   selectedIndex: Schema.Number,
+  // The favorite translation ids, in the order saved (roadmap v1).
+  favorites: Schema.mutable(Schema.Array(TranslationIdSchema)),
 });
 
 export type TranslationPickerSubState = typeof TranslationPickerSubStateSchema.Type;
@@ -99,6 +101,7 @@ export const ReaderActionSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("TranslationsFetched"),
     translations: Schema.mutable(Schema.Array(TranslationSchema)),
+    favorites: Schema.mutable(Schema.Array(TranslationIdSchema)),
   }),
   bare("TranslationFetchFailed"),
   Schema.Struct({ type: Schema.Literal("TranslationPickerQueryTyped"), query: Schema.String }),
@@ -106,6 +109,7 @@ export const ReaderActionSchema = Schema.Union([
   bare("TranslationPickerMovedDown"),
   bare("TranslationPickerAccepted"),
   bare("TranslationPickerDismissed"),
+  bare("TranslationFavoriteToggled"),
 ]);
 
 export type ReaderAction = typeof ReaderActionSchema.Type;

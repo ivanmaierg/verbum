@@ -54,7 +54,7 @@ const loading: ReaderState = {
 const loaded = readerReducer(loading, { type: "PassageFetched", passage });
 const withPicker = readerReducer(
   readerReducer(loaded, { type: "TranslationPickerOpened" }),
-  { type: "TranslationsFetched", translations },
+  { type: "TranslationsFetched", translations, favorites: [makeTranslationId("WLC")] },
 );
 const pickingVerse = readerReducer({ ...loading, intent: "pick-verse" }, { type: "PassageFetched", passage });
 const networkError = readerReducer(loading, {
@@ -102,7 +102,7 @@ const ACTIONS: ReaderAction[] = [
   { type: "QuerySubmitted" },
   { type: "PassageFetched", passage },
   { type: "FetchFailed", ref, reason: RepoError.cases.ChapterNotFound.make({ chapter: 99 }) },
-  { type: "TranslationsFetched", translations },
+  { type: "TranslationsFetched", translations, favorites: [makeTranslationId("WLC")] },
   { type: "TranslationPickerQueryTyped", query: "heb" },
   { type: "TranslationPickerAccepted" },
 ];
