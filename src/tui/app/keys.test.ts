@@ -89,6 +89,13 @@ describe("messageForKey", () => {
     expect(messageForKey("reader", loaded, "x")).toBeUndefined();
   });
 
+  it("keys with Ctrl or Meta are never mapped (Ctrl+C goes to the host, Ctrl+N is not next chapter)", () => {
+    expect(messageForKey("welcome", awaitingBook, "c", { ctrl: true })).toBeUndefined();
+    expect(messageForKey("reader", loaded, "n", { ctrl: true })).toBeUndefined();
+    expect(messageForKey("reader", loaded, "q", { meta: true })).toBeUndefined();
+    expect(messageForKey("reader", loaded, "n", { ctrl: false, meta: false })).toEqual(action("ChapterAdvanced"));
+  });
+
   it("loading uses the reading keys (the reducer ignores the ones that do not apply)", () => {
     expect(messageForKey("reader", loading, "/")).toEqual(action("PaletteReopened"));
   });

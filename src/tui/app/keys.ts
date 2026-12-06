@@ -49,11 +49,17 @@ const READER_KEYS: Record<string, ReaderAction> = {
 //   - q quits on every screen, the palette included: no book name has a q.
 //     Ctrl+C always quits too (the host handles it).
 //   - Welcome: any other key opens the reader.
+//   - A key with Ctrl or Meta is never ours: Ctrl+C must reach the host, and
+//     Ctrl+N is not "next chapter".
+export type KeyModifiers = { readonly ctrl?: boolean; readonly meta?: boolean };
+
 export function messageForKey(
   screen: Screen,
   state: ReaderState,
   key: string,
+  modifiers: KeyModifiers = {},
 ): AppMessage | undefined {
+  if (modifiers.ctrl === true || modifiers.meta === true) return undefined;
   const name = key.toLowerCase();
   if (name === "q") return AppMessage.RequestedQuit();
   if (screen === "welcome") return AppMessage.PressedKeyOnWelcome();

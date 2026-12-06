@@ -28,7 +28,8 @@ const runApp = <A>(script: (app: Effect.Success<ReturnType<typeof mountApp>>) =>
 
 const mountApp = () => OpenTuiTest.mount(App, { columns: 100 }, { width: 100, height: 30 });
 
-// Waits until the frame contains `text` (the fetch runs on a fiber).
+// Waits until the frame contains `text` (the fetch runs on a fiber); fails
+// with a clear message after ~2 s instead of returning a stale frame.
 const frameWith = (app: Effect.Success<ReturnType<typeof mountApp>>, text: string) =>
   Effect.gen(function* () {
     for (let i = 0; i < 50; i++) {
@@ -36,7 +37,8 @@ const frameWith = (app: Effect.Success<ReturnType<typeof mountApp>>, text: strin
       if (frame.includes(text)) return frame;
       yield* Effect.sleep("20 millis");
     }
-    return yield* app.render;
+    const last = yield* app.render;
+    throw new Error(`timed out waiting for "${text}" in the frame:\n${last}`);
   });
 
 describe("TUI app (OpenTUI test renderer)", () => {

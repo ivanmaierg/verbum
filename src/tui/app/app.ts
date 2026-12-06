@@ -63,7 +63,7 @@ export const App = OpenTui.component({
   },
   subscriptions: ({ model }) => [
     OpenTuiSubscription.onKeyPress(
-      ({ key }) => messageForKey(model.screen, model.reader, key),
+      ({ key, ctrl, meta }) => messageForKey(model.screen, model.reader, key, { ctrl, meta }),
       { preventDefault: true },
     ),
     // The spinner ticks only while a chapter loads.

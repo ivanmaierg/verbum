@@ -63,6 +63,13 @@ describe("isStaleResult (fetch results apply only to the load they answer)", () 
     ).toBe(true);
   });
 
+  it("a result that arrives when nothing is loading is stale", () => {
+    const awaiting: ReaderState = { kind: "awaiting", query: "", parseError: null, suggestions: [], selectedIndex: -1, phase: "book", chapters: [], bookChosen: null };
+    expect(
+      isStaleResult(awaiting, { type: "PassageFetched", passage: { reference: ref("JHN", 3), verses: [] } }),
+    ).toBe(true);
+  });
+
   it("other actions are never stale", () => {
     expect(isStaleResult(loadingJohn3, { type: "CursorMovedDown" })).toBe(false);
   });
