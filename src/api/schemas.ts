@@ -42,6 +42,20 @@ export const RawChapterContentItemSchema = Schema.Union([
   Schema.Struct({ type: Schema.String }),
 ]);
 
+// available_translations.json — only the fields verbum uses; the rest are ignored.
+export const RawTranslationSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  language: Schema.String,
+  englishName: Schema.String,
+  languageEnglishName: Schema.optional(Schema.String),
+  textDirection: Schema.optional(Schema.Literals(["ltr", "rtl"])),
+});
+
+export const RawTranslationsResponseSchema = Schema.Struct({
+  translations: Schema.Array(RawTranslationSchema),
+});
+
 export const RawChapterResponseSchema = Schema.Struct({
   translation: Schema.Struct({ id: Schema.String }),
   book: Schema.Struct({ id: Schema.String }),

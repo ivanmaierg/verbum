@@ -9,19 +9,50 @@ import { OpenTui, OpenTuiCommand, OpenTuiSubscription } from "@effect/ui-opentui
 import { initialReaderState, readerReducer, type ReaderAction, type ReaderState } from "@/tui/reader/reader-reducer";
 import { boxWidthFor } from "@/tui/reader/reader-text";
 import { AppMessage, ReaderStateSchema } from "@/tui/app/messages";
-import { FetchChapter } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations } from "@/tui/app/fetch-chapter";
 import { messageForKey } from "@/tui/app/keys";
 import { readerView, welcomeView } from "@/tui/app/view";
 
-const sameRef = (a: ReaderState, ref: { book: string; chapter: number }) =>
-  a.kind === "loading" && a.ref.book === ref.book && a.ref.chapter === ref.chapter;
+const sameLoad = (s: ReaderState, ref: { book: string; chapter: number }, translationId: string) =>
+  s.kind === "loading" &&
+  s.ref.book === ref.book &&
+  s.ref.chapter === ref.chapter &&
+  s.translationId === translationId;
 
-// A fetch result applies only to the load it answers. The user can open the
-// palette and start another load before the first one returns.
-export const isStaleResult = (state: ReaderState, action: ReaderAction): boolean => {
-  if (action.type === "PassageFetched") return !sameRef(state, action.passage.reference);
-  if (action.type === "FetchFailed") return !sameRef(state, action.ref);
+// A fetch result applies only to the load it answers (book, chapter and
+// translation). The user can open the palette or pick another translation
+// and start another load before the first one returns.
+export const isStaleResult = (
+  state: ReaderState,
+  action: ReaderAction,
+  translationId: string,
+): boolean => {
+  if (action.type === "PassageFetched") return !sameLoad(state, action.passage.reference, translationId);
+  if (action.type === "FetchFailed") return !sameLoad(state, action.ref, translationId);
   return false;
+};
+
+// The Commands a reader transition needs: a chapter load when a new load
+// starts (another book, chapter or translation), the translation list when
+// the picker opens.
+const commandsFor = (prev: ReaderState, next: ReaderState) => {
+  const startsLoad =
+    next.kind === "loading" &&
+    (prev.kind !== "loading" ||
+      prev.ref.book !== next.ref.book ||
+      prev.ref.chapter !== next.ref.chapter ||
+      prev.translationId !== next.translationId);
+  const opensPicker =
+    next.kind === "loaded" &&
+    next.translationPicker !== null &&
+    next.translationPicker.status === "loading" &&
+    !(prev.kind === "loaded" && prev.translationPicker !== null);
+  return [
+    ...(startsLoad && next.kind === "loading"
+      ? [FetchChapter.make({ ref: next.ref, translationId: next.translationId })]
+      : []),
+    ...(opensPicker ? [FetchTranslations.make({})] : []),
+  ];
 };
 
 export const App = OpenTui.component({
@@ -45,17 +76,13 @@ export const App = OpenTui.component({
     PressedKeyOnWelcome: ($) => $.evolve({ screen: "reader" as const }),
     DispatchedReaderAction: ($, { action }) => {
       const prev = $.model.reader;
-      if (isStaleResult(prev, action)) return $.model;
       const next = readerReducer(prev, action);
-      const startsLoad =
-        next.kind === "loading" &&
-        (prev.kind !== "loading" ||
-          prev.ref.book !== next.ref.book ||
-          prev.ref.chapter !== next.ref.chapter);
-      const updated = $.evolve({ reader: next, spinnerFrame: 0 });
-      return startsLoad && next.kind === "loading"
-        ? updated.run(FetchChapter.make({ ref: next.ref }))
-        : updated;
+      return $.evolve({ reader: next, spinnerFrame: 0 }).run(...commandsFor(prev, next));
+    },
+    SettledChapterFetch: ($, { action, translationId }) => {
+      const prev = $.model.reader;
+      if (isStaleResult(prev, action, translationId)) return $.model;
+      return $.evolve({ reader: readerReducer(prev, action) });
     },
     TickedSpinner: ($) => $.evolve({ spinnerFrame: (n) => n + 1 }),
     ResizedTerminal: ($, { columns }) => $.evolve({ columns }),

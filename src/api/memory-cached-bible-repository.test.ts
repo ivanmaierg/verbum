@@ -23,6 +23,7 @@ const chapterOf = (chapter: number): Chapter => ({
 function countingRepo(answer: (chapter: number) => Effect.Effect<Chapter, RepoError>) {
   const calls: number[] = [];
   const repo: BibleRepositoryShape = {
+    getTranslations: () => Effect.succeed([]),
     getChapter: (_t, _b, chapter) =>
       Effect.suspend(() => {
         calls.push(chapter);
@@ -52,6 +53,7 @@ describe("makeMemoryCachedBibleRepository", () => {
   it("ids with any characters round-trip through the key (no delimiter clash)", async () => {
     const seen: unknown[] = [];
     const inner: BibleRepositoryShape = {
+      getTranslations: () => Effect.succeed([]),
       getChapter: (t, b, c) =>
         Effect.sync(() => {
           seen.push([t, b, c]);

@@ -9,6 +9,7 @@ import { KeyValueStore } from "effect/persistence";
 import { pickVerseForDate } from "@/application/verse-pool";
 import { VERSE_POOL } from "@/application/verse-pool-data";
 import { makeBookId } from "@/domain/book-id";
+import { makeTranslationId } from "@/domain/translations";
 import { CacheError, NetworkError } from "@/domain/errors";
 import type { Reference } from "@/domain/reference";
 import { failingRepositoryLayer, stubRepositoryLayer, verbumOver } from "@/testing/stub-layers";
@@ -175,6 +176,7 @@ describe("wired read chain: memory → disk → network, with prefetch", () => {
         const asked: number[] = [];
         // The network answers chapter 3 at once and holds chapter 4 until the gate opens.
         const network: BibleRepositoryShape = {
+          getTranslations: () => Effect.succeed([]),
           getChapter: (translationId, b, chapter) =>
             Effect.suspend(() => {
               asked.push(chapter);
@@ -201,5 +203,41 @@ describe("wired read chain: memory → disk → network, with prefetch", () => {
       }),
     );
     expect(networkAsked).toBe(1);
+  });
+});
+
+describe("Verbum translations", () => {
+  it("listTranslations returns the repository's list", async () => {
+    const kjv = {
+      id: makeTranslationId("KJV"),
+      name: "King James Version",
+      language: "eng",
+      languageEnglishName: "English",
+      textDirection: "ltr" as const,
+    };
+    const layer = verbumOver(stubRepositoryLayer(() => Effect.die("unused"), () => Effect.succeed([kjv])));
+    expect(await withVerbum((v) => v.listTranslations, layer)).toEqual([kjv]);
+  });
+
+  it("readChapter in another translation reads and prefetches in that translation", async () => {
+    const asked: string[] = [];
+    const layer = verbumOver(
+      stubRepositoryLayer((translationId, b, chapter) =>
+        Effect.sync(() => {
+          asked.push(`${translationId} ${b} ${chapter}`);
+          return { translationId, book: b, chapter, verses: [{ number: 1, text: "x" }] };
+        }),
+      ),
+    );
+    await withVerbum(
+      (v) =>
+        Effect.gen(function* () {
+          yield* v.readChapter(john3(16), makeTranslationId("KJV"));
+          for (let i = 0; i < 100 && asked.length < 3; i++) yield* Effect.sleep("10 millis");
+          yield* Effect.sleep("50 millis");
+        }),
+      layer,
+    );
+    expect(asked.sort()).toEqual(["KJV JHN 2", "KJV JHN 3", "KJV JHN 4"]);
   });
 });

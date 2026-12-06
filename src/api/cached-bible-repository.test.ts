@@ -31,6 +31,7 @@ const john3: Chapter = {
 function countingRepo(answer: Effect.Effect<Chapter, NetworkError>) {
   let calls = 0;
   const repo: BibleRepositoryShape = {
+    getTranslations: () => Effect.succeed([]),
     getChapter: () =>
       Effect.suspend(() => {
         calls++;

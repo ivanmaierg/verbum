@@ -9,8 +9,13 @@ import { BibleRepository } from "@/application/ports/bible-repository";
 import { ChapterNotFound, NetworkError, SchemaMismatch } from "@/domain/errors";
 import type { Chapter, Verse } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
-import type { TranslationId } from "@/domain/translations";
-import { RawChapterResponseSchema, RawVerseSchema, type RawVerse } from "@/api/schemas";
+import { makeTranslationId, type Translation, type TranslationId } from "@/domain/translations";
+import {
+  RawChapterResponseSchema,
+  RawTranslationsResponseSchema,
+  RawVerseSchema,
+  type RawVerse,
+} from "@/api/schemas";
 
 const BASE_URL = "https://bible.helloao.org/api";
 
@@ -25,6 +30,7 @@ function toVerseText(items: RawVerse["content"]): string {
 
 const isRawVerse = Schema.is(RawVerseSchema);
 const decodeChapter = Schema.decodeUnknownEffect(RawChapterResponseSchema);
+const decodeTranslations = Schema.decodeUnknownEffect(RawTranslationsResponseSchema);
 
 export const makeHelloAoBibleRepository = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
@@ -57,7 +63,37 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
       return result;
     });
 
-  return { getChapter };
+  // getTranslations — the API's list, sorted by language then name. The
+  // language is the API's languageEnglishName ("English", "Arabic"), not the
+  // translation's own English name.
+  const getTranslations = () =>
+    Effect.gen(function* () {
+      const res = yield* client
+        .get(`${BASE_URL}/available_translations.json`)
+        .pipe(Effect.mapError((e) => NetworkError.make({ message: e.message })));
+      if (res.status < 200 || res.status >= 300) {
+        return yield* Effect.fail(NetworkError.make({ message: `HTTP ${res.status}` }));
+      }
+      const json = yield* res.json.pipe(
+        Effect.mapError((e) => NetworkError.make({ message: e.message })),
+      );
+      const parsed = yield* decodeTranslations(json).pipe(
+        Effect.mapError((e) => SchemaMismatch.make({ details: e.message })),
+      );
+      const translations: Translation[] = parsed.translations.map((raw) => ({
+        id: makeTranslationId(raw.id),
+        name: raw.name,
+        language: raw.language,
+        languageEnglishName: raw.languageEnglishName ?? raw.englishName,
+        textDirection: raw.textDirection ?? "ltr",
+      }));
+      return translations.sort(
+        (a, b) =>
+          a.languageEnglishName.localeCompare(b.languageEnglishName) || a.name.localeCompare(b.name),
+      );
+    });
+
+  return { getChapter, getTranslations };
 });
 
 export const HelloAoBibleRepositoryLayer = Layer.effect(BibleRepository, makeHelloAoBibleRepository);

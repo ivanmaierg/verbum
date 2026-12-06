@@ -26,6 +26,8 @@ verbum --help                     # usage; --version, --completions zsh, …
 
 Chapters are cached on disk after the first read (the platform cache directory, or `$VERBUM_CACHE_DIR`), so repeat reads work offline.
 
+In the TUI: type a reference (`john 3`) and press Enter; `↑ ↓` move between verses, `[ ]` turn pages, `n p` go to the next or previous chapter (already loaded in the background), `t` picks a translation (type to filter, Enter to switch), `/` opens the palette, `q` quits.
+
 Exit codes: `0` success, `1` the passage could not be fetched (network, missing verse or chapter), `2` usage error (bad reference or bad flag).
 
 Both modes call the same use cases. Only the presentation layer differs.

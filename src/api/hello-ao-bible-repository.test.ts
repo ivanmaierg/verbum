@@ -9,6 +9,7 @@ import type { RepoError } from "@/domain/errors";
 import type { Chapter } from "@/domain/passage";
 import { jsonResponse, stubFetch } from "@/testing/stub-layers";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
+import translationsJson from "@/api/__fixtures__/available-translations.json" with { type: "json" };
 
 const bsb = DEFAULT_TRANSLATION_ID;
 const jhn = (() => {
@@ -122,5 +123,48 @@ describe("HelloAoBibleRepositoryLayer", () => {
       if (outcome.ok) return;
       expect(outcome.error._tag).toBe("NetworkError");
     });
+  });
+});
+
+describe("HelloAoBibleRepositoryLayer.getTranslations", () => {
+  const listWith = async (respond: (url: string) => Response) => {
+    const fetch = stubFetch(respond);
+    const layer = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const repo = yield* BibleRepository;
+        return yield* repo.getTranslations();
+      }).pipe(Effect.result, Effect.provide(layer)),
+    );
+    return { outcome, requested: fetch.requested };
+  };
+
+  it("reads available_translations.json, maps the language name and sorts by language then name", async () => {
+    const { outcome, requested } = await listWith(() => jsonResponse(translationsJson));
+    expect(requested).toEqual(["https://bible.helloao.org/api/available_translations.json"]);
+    if (outcome._tag !== "Success") throw new Error("expected success");
+    const list = outcome.success;
+    expect(list).toHaveLength(5);
+    const bsb = list.find((t) => t.id === "BSB")!;
+    expect({ ...bsb, id: String(bsb.id) }).toEqual({
+      id: "BSB",
+      name: "Berean Standard Bible",
+      language: "eng",
+      languageEnglishName: "English",
+      textDirection: "ltr",
+    });
+    expect(list.find((t) => t.id === "ARBNAV")!.textDirection).toBe("rtl");
+    // Sorted by language, then name — the same comparison the adapter uses.
+    const sorted = [...list].sort(
+      (a, b) => a.languageEnglishName.localeCompare(b.languageEnglishName) || a.name.localeCompare(b.name),
+    );
+    expect(list.map((t) => t.id)).toEqual(sorted.map((t) => t.id));
+  });
+
+  it("fails with SchemaMismatch on an unexpected body and NetworkError on HTTP 500", async () => {
+    const bad = await listWith(() => jsonResponse({ nope: true }));
+    expect(bad.outcome._tag === "Failure" && bad.outcome.failure._tag).toBe("SchemaMismatch");
+    const down = await listWith(() => jsonResponse({}, 500));
+    expect(down.outcome._tag === "Failure" && down.outcome.failure).toEqual({ _tag: "NetworkError", message: "HTTP 500" });
   });
 });
