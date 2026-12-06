@@ -1,85 +1,63 @@
-// Why: the factory pattern (not a class) satisfies R2 — repository as a plain
-// object literal implementing the port interface. The try/catch is the single
-// network boundary; everything inside returns Result — R12.
+// Why: the helloao adapter is a Layer that provides the BibleRepository port.
+// It needs an HttpClient (FetchHttpClient in the app, a stub fetch in tests),
+// decodes the body with Schema at the boundary, and maps every failure to a
+// RepoError, so the error channel of the port stays closed — R4, R12, ADR 0011.
 
-import type { BibleRepository } from "@/application/ports/bible-repository";
+import { Effect, Layer, Schema } from "effect";
+import { HttpClient } from "effect/http";
+import { BibleRepository } from "@/application/ports/bible-repository";
+import { ChapterNotFound, NetworkError, SchemaMismatch } from "@/domain/errors";
 import type { Chapter, Verse } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
 import type { TranslationId } from "@/domain/translations";
-import { RawChapterResponseSchema, RawVerseSchema } from "@/api/schemas";
+import { RawChapterResponseSchema, RawVerseSchema, type RawVerse } from "@/api/schemas";
+
+const BASE_URL = "https://bible.helloao.org/api";
 
 // toVerseText — joins text segments (plain strings and { text } items), strips
 // { noteId } footnote refs. Footnotes are out of v1 scope — R8 (REQ-8).
-// Not exported outside src/api/ — R4.
-function toVerseText(items: Array<string | { noteId: number } | { text: string }>): string {
+function toVerseText(items: RawVerse["content"]): string {
   return items
     .flatMap((x) => (typeof x === "string" ? [x] : "text" in x ? [x.text] : []))
     .join(" ")
     .trim();
 }
 
-// createHelloAoBibleRepository — factory returning a BibleRepository object.
-// Uses Bun's built-in fetch(); no third-party HTTP library (REQ-9).
-export function createHelloAoBibleRepository(): BibleRepository {
-  return {
-    async getChapter(
-      translationId: TranslationId,
-      book: BookId,
-      chapter: number,
-    ) {
-      try {
-        const url = `https://bible.helloao.org/api/${translationId}/${book}/${chapter}.json`;
-        const res = await fetch(url);
+const isRawVerse = Schema.is(RawVerseSchema);
+const decodeChapter = Schema.decodeUnknownEffect(RawChapterResponseSchema);
 
-        if (!res.ok) {
-          if (res.status === 404) {
-            return {
-              ok: false,
-              error: { kind: "chapter_not_found", chapter },
-            };
-          }
-          return {
-            ok: false,
-            error: { kind: "network", message: `HTTP ${res.status}` },
-          };
-        }
+export const makeHelloAoBibleRepository = Effect.gen(function* () {
+  const client = yield* HttpClient.HttpClient;
 
-        const json: unknown = await res.json();
-        const parsed = RawChapterResponseSchema.safeParse(json);
+  const getChapter = (translationId: TranslationId, book: BookId, chapter: number) =>
+    Effect.gen(function* () {
+      const res = yield* client
+        .get(`${BASE_URL}/${translationId}/${book}/${chapter}.json`)
+        .pipe(Effect.mapError((e) => NetworkError.make({ message: e.message })));
 
-        if (!parsed.success) {
-          return {
-            ok: false,
-            error: {
-              kind: "schema_mismatch",
-              details: parsed.error.message,
-            },
-          };
-        }
-
-        const verses: Verse[] = parsed.data.chapter.content.flatMap((item) => {
-          const verseCheck = RawVerseSchema.safeParse(item);
-          if (!verseCheck.success) return [];
-          return [{
-            number: verseCheck.data.number,
-            text: toVerseText(verseCheck.data.content),
-          }];
-        });
-
-        const result: Chapter = {
-          translationId,
-          book,
-          chapter,
-          verses,
-        };
-
-        return { ok: true, value: result };
-      } catch (err) {
-        return {
-          ok: false,
-          error: { kind: "network", message: String(err) },
-        };
+      if (res.status === 404) return yield* Effect.fail(ChapterNotFound.make({ chapter }));
+      if (res.status < 200 || res.status >= 300) {
+        return yield* Effect.fail(NetworkError.make({ message: `HTTP ${res.status}` }));
       }
-    },
-  };
-}
+
+      const json = yield* res.json.pipe(
+        Effect.mapError((e) => NetworkError.make({ message: e.message })),
+      );
+      const parsed = yield* decodeChapter(json).pipe(
+        Effect.mapError((e) => SchemaMismatch.make({ details: e.message })),
+      );
+
+      // Verses that fail RawVerseSchema decode as the catch-all member and are
+      // dropped here (unknown future shapes must not fail the whole chapter).
+      const verses: Verse[] = parsed.chapter.content
+        .filter(isRawVerse)
+        .map((v) => ({ number: v.number, text: toVerseText(v.content) }));
+
+      const result: Chapter = { translationId, book, chapter, verses };
+      return result;
+    });
+
+  return { getChapter };
+});
+
+export const HelloAoBibleRepositoryLayer = Layer.effect(BibleRepository, makeHelloAoBibleRepository);

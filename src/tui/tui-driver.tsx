@@ -6,6 +6,7 @@ import { ReaderScreen } from "./reader/reader-screen";
 import { WelcomeScreen } from "./welcome/welcome-screen";
 import { initialWelcomeState } from "./welcome/welcome-reducer";
 import type { CliRenderer } from "@opentui/core";
+import type { Layer } from "effect";
 import type { BibleRepository } from "@/application/ports/bible-repository";
 
 type Phase = "welcome" | "reader";
@@ -13,11 +14,11 @@ type Phase = "welcome" | "reader";
 function App({
   renderer,
   resolve,
-  repo,
+  layer,
 }: {
   renderer: CliRenderer;
   resolve: () => void;
-  repo: BibleRepository;
+  layer: Layer.Layer<BibleRepository>;
 }) {
   const [phase, setPhase] = useState<Phase>("welcome");
   const [readerState, dispatch] = useReducer(readerReducer, initialReaderState);
@@ -72,11 +73,11 @@ function App({
   if (phase === "welcome") {
     return <WelcomeScreen state={initialWelcomeState} dispatch={() => {}} />;
   }
-  return <ReaderScreen state={readerState} dispatch={dispatch} repo={repo} />;
+  return <ReaderScreen state={readerState} dispatch={dispatch} layer={layer} />;
 }
 
 // Resolves when the user quits. Does NOT call process.exit — that's the entry point's job.
-export async function tuiDriver(repo: BibleRepository): Promise<void> {
+export async function tuiDriver(layer: Layer.Layer<BibleRepository>): Promise<void> {
   if (!process.stdout.isTTY) {
     process.stderr.write(
       "verbum: interactive TUI requires a TTY — run without piping\n",
@@ -110,7 +111,7 @@ export async function tuiDriver(repo: BibleRepository): Promise<void> {
     };
 
     createRoot(renderer).render(
-      <App renderer={renderer} resolve={wrappedResolve} repo={repo} />,
+      <App renderer={renderer} resolve={wrappedResolve} layer={layer} />,
     );
   });
 }

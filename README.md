@@ -29,7 +29,8 @@ Both modes call the same use cases. Only the presentation layer differs.
 | Runtime      | Bun 1.3.14+                                         |
 | Language     | TypeScript                                          |
 | TUI          | `@opentui/core` + `@opentui/react`                  |
-| Validation   | Zod (boundary only — never leaks into the domain)   |
+| Effects      | Effect 4 (services, Layers, typed errors, Schema)   |
+| Validation   | Effect Schema (decoding at the API boundary only)   |
 | Data         | [Free Use Bible API](https://bible.helloao.org)     |
 | Distribution | `bun build --compile` → standalone binary           |
 

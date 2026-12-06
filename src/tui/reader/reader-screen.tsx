@@ -5,6 +5,7 @@ import { SPINNER_FRAMES } from "@/cli/loading";
 import { ACCENT_HEX } from "@/presentation/colors";
 import { usePassageFetch } from "@/tui/reader/use-passage-fetch";
 import { VERSES_PER_PAGE } from "@/tui/reader/reader-reducer";
+import type { Layer } from "effect";
 import type { BibleRepository } from "@/application/ports/bible-repository";
 import type { ReaderState, ReaderAction } from "@/tui/reader/reader-reducer";
 import type { Dispatch } from "react";
@@ -15,13 +16,19 @@ const DIM = TextAttributes.DIM;
 type ReaderScreenProps = {
   state: ReaderState;
   dispatch: Dispatch<ReaderAction>;
-  repo: BibleRepository;
+  layer: Layer.Layer<BibleRepository>;
 };
 
 const PAGE_MAX_WIDTH = 70;
 
-export function ReaderScreen({ state, dispatch, repo }: ReaderScreenProps) {
-  usePassageFetch(state, dispatch, repo);
+// With exactOptionalPropertyTypes a prop cannot be set to undefined; spread
+// the accent color only when it applies.
+function accentIf(on: boolean): { fg: string } | Record<string, never> {
+  return on ? { fg: ACCENT_HEX } : {};
+}
+
+export function ReaderScreen({ state, dispatch, layer }: ReaderScreenProps) {
+  usePassageFetch(state, dispatch, layer);
 
   const [frame, setFrame] = useState(0);
   useEffect(() => {
@@ -116,10 +123,10 @@ function Body({ state, dispatch, frame, boxWidth }: BodyProps) {
               const selected = i === state.selectedIndex;
               return (
                 <text key={s.alias}>
-                  <span fg={selected ? ACCENT_HEX : undefined}>
+                  <span {...accentIf(selected)}>
                     {selected ? "▶ " : "  "}
                   </span>
-                  <span fg={selected ? ACCENT_HEX : undefined}>{s.displayName}</span>
+                  <span {...accentIf(selected)}>{s.displayName}</span>
                   {"  "}
                   <span attributes={DIM}>{s.canonical}</span>
                 </text>
@@ -138,7 +145,7 @@ function Body({ state, dispatch, frame, boxWidth }: BodyProps) {
   }
 
   if (state.kind === "network-error") {
-    const isLastChapter = state.reason.kind === "chapter_not_found";
+    const isLastChapter = state.reason._tag === "ChapterNotFound";
     return (
       <text>
         {isLastChapter
@@ -189,7 +196,7 @@ function NumberGrid({ items, selectedIndex }: { items: number[]; selectedIndex: 
             const selected = idx === selectedIndex;
             const label = String(num).padEnd(colWidth);
             return (
-              <span key={num} fg={selected ? ACCENT_HEX : undefined}>
+              <span key={num} {...accentIf(selected)}>
                 {selected ? `▶${label}` : ` ${label}`}
               </span>
             );
@@ -228,7 +235,7 @@ function LoadedBody({
           <text key={`${v.number}-${lineIdx}`}>
             {lineIdx === 0 ? (
               <>
-                <span fg={focused ? ACCENT_HEX : undefined} attributes={focused ? undefined : DIM}>
+                <span {...(focused ? { fg: ACCENT_HEX } : { attributes: DIM })}>
                   {focused ? "▶" : " "}
                 </span>
                 <span attributes={DIM}>{` ${String(v.number).padStart(2)} `}</span>
@@ -236,7 +243,7 @@ function LoadedBody({
             ) : (
               <span>{CONTINUATION_INDENT}</span>
             )}
-            <span fg={focused ? ACCENT_HEX : undefined}>{line}</span>
+            <span {...accentIf(focused)}>{line}</span>
           </text>
         ));
         // Blank row between verses (not after the last) — matches the sketch's vertical rhythm.

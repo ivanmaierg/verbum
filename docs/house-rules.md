@@ -1,6 +1,8 @@
 # House Rules
 
 > **ADR 0010 (2026-05-11):** This file has been updated to reflect the TypeScript-native architecture. The Go-port portability mandate (ADR 0009) is superseded. Rules 9 and 10 are retired; Rules 7 and 8 are loosened. See [ADR 0010](decisions/0010-typescript-native-architecture.md) for the full decision and rationale.
+>
+> **ADR 0011 (2026-12-06):** verbum is moving to Effect 4. Rules 1, 2, 4, 5 and 12 are amended (see the note under each). See [ADR 0011](decisions/0011-effect-and-effect-ui.md).
 
 This codebase follows a **TypeScript-native architecture** built on hexagonal foundations. Every rule below is enforceable in code review — cite by number.
 
@@ -16,6 +18,8 @@ See [ADR 0010](decisions/0010-typescript-native-architecture.md) for the governi
 ---
 
 ## Rule 1 — Domain functions never throw
+
+> **ADR 0011 (2026-12-06):** Still true. Pure domain functions return `Result`. IO functions return an `Effect` that fails with a typed error; they never throw.
 
 Domain functions return `Result<T, E>`. Throwing in `src/domain/` is a review-blocker.
 
@@ -38,6 +42,8 @@ function parseReference(s: string): Result<Reference, ParseError> {
 ---
 
 ## Rule 2 — No `class` keyword outside React components
+
+> **ADR 0011 (2026-12-06):** Exception: `class X extends Context.Service<...>()(...)` for Effect services (and later Effect UI `Command.Service`). No other classes.
 
 Use cases, parsers, repositories, value objects, and adapters are all functions or plain object factories. The only acceptable place for `class` is React component classes in `src/tui/components/` — and even there, prefer function components.
 
@@ -89,6 +95,8 @@ If streaming becomes necessary later, it warrants its own architectural decision
 
 ## Rule 4 — Zod stays in `src/api/` — domain imports plain TS types only
 
+> **ADR 0011 (2026-12-06):** Zod is replaced by Effect `Schema`. Decoding raw JSON stays in `src/api/`. The one exception: `src/domain/errors.ts` defines `RepoError` with `Schema.TaggedUnion`.
+
 ```ts
 // ❌ AVOID — in src/domain/
 import { z } from "zod";
@@ -116,6 +124,8 @@ export function parseVerse(raw: unknown): Result<Verse, ParseError> {
 ---
 
 ## Rule 5 — Errors are discriminated unions with a `kind` field — no error class hierarchies
+
+> **ADR 0011 (2026-12-06):** Repository errors are a `Schema.TaggedUnion` discriminated by `_tag` (plain data, no classes). `ParseError` keeps `kind` until Phase 2 of the port.
 
 ```ts
 // ❌ AVOID
@@ -358,6 +368,8 @@ const repo = withCache(
 ---
 
 ## Rule 12 — Every async data function returns `Promise<Result<T, E>>`, never bare `Promise<T>`
+
+> **ADR 0011 (2026-12-06):** Superseded for IO: async data functions return `Effect<A, E, R>`. Only the temporary bridge `runAsResult` returns `Promise<Result>`.
 
 ```ts
 // ❌ AVOID

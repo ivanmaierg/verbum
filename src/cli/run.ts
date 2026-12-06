@@ -3,19 +3,24 @@
 // a process — REQ-11.
 
 import { parseArgs } from "util";
+import type { Layer } from "effect";
 import { parseReference } from "@/domain/reference";
 import { getPassage } from "@/application/get-passage";
-import { createHelloAoBibleRepository } from "@/api/hello-ao-bible-repository";
+import type { BibleRepository } from "@/application/ports/bible-repository";
 import { renderParseError, renderRepoError, renderPassage } from "@/cli/render";
 import { withLoading } from "@/cli/loading";
-import { isRepoError } from "@/domain/errors";
 import { runVod } from "@/cli/vod";
+import { AppLayer } from "@/runtime/app-layer";
+import { runAsResult } from "@/runtime/run-as-result";
 
 // run — exit-code contract:
 //   0 → happy path, verse text on stdout
 //   1 → repo error (network, schema, etc.), message on stderr
 //   2 → parse error (unknown book, malformed input), message on stderr
-export async function run(argv: string[]): Promise<number> {
+export async function run(
+  argv: string[],
+  layer: Layer.Layer<BibleRepository> = AppLayer,
+): Promise<number> {
   const { positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -25,7 +30,7 @@ export async function run(argv: string[]): Promise<number> {
   // Subcommand dispatch (I6, I7): check before parseReference. Any positional
   // that is NOT a recognised subcommand falls through unchanged.
   if (positionals[0] === "vod") {
-    return await runVod(new Date());
+    return await runVod(new Date(), layer);
   }
 
   const input = positionals.join(" ").trim();
@@ -36,18 +41,12 @@ export async function run(argv: string[]): Promise<number> {
     return 2;
   }
 
-  const repo = createHelloAoBibleRepository();
-  const passageResult = await withLoading(process.stderr, () => getPassage(repo, refResult.value));
+  const passageResult = await withLoading(process.stderr, () =>
+    runAsResult(getPassage(refResult.value), layer),
+  );
 
   if (!passageResult.ok) {
-    // AppError = ParseError | RepoError. ParseError was already handled above
-    // via parseReference. Narrow via the type predicate — no unsafe cast (SG1).
-    const err = passageResult.error;
-    if (isRepoError(err)) {
-      process.stderr.write(renderRepoError(err) + "\n");
-    } else {
-      process.stderr.write(renderParseError(err) + "\n");
-    }
+    process.stderr.write(renderRepoError(passageResult.error) + "\n");
     return 1;
   }
 

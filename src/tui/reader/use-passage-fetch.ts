@@ -1,14 +1,15 @@
 import { useEffect } from "react";
 import type { Dispatch } from "react";
+import type { Layer } from "effect";
 import { getChapter } from "@/application/get-chapter";
 import type { BibleRepository } from "@/application/ports/bible-repository";
-import { isRepoError } from "@/domain/errors";
+import { runAsResult } from "@/runtime/run-as-result";
 import type { ReaderState, ReaderAction } from "@/tui/reader/reader-reducer";
 
 export function usePassageFetch(
   state: ReaderState,
   dispatch: Dispatch<ReaderAction>,
-  repo: BibleRepository,
+  layer: Layer.Layer<BibleRepository>,
 ): void {
   useEffect(() => {
     if (state.kind !== "loading") return;
@@ -16,17 +17,12 @@ export function usePassageFetch(
     let cancelled = false;
     const ref = state.ref;
 
-    getChapter(repo, ref).then((result) => {
+    runAsResult(getChapter(ref), layer).then((result) => {
       if (cancelled) return;
       if (result.ok) {
         dispatch({ type: "PassageFetched", passage: result.value });
       } else {
-        const err = result.error;
-        if (isRepoError(err)) {
-          dispatch({ type: "FetchFailed", ref, reason: err });
-        } else {
-          dispatch({ type: "FetchFailed", ref, reason: { kind: "network", message: "parse error on response" } });
-        }
+        dispatch({ type: "FetchFailed", ref, reason: result.error });
       }
     });
 

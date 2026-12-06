@@ -1,57 +1,52 @@
-// Why: Zod schemas are the trust boundary — only this file and the adapter
-// import zod. Domain and application see plain TypeScript types — R4.
-// Unknown chapter content types (e.g. "poetry") are dropped rather than
-// causing a fatal parse failure, so future API additions don't break v1.
+// Why: Schemas are the trust boundary for the helloao API — only src/api/
+// decodes raw JSON. Domain and application see plain types — R4, ADR 0011.
+// Unknown chapter content types (e.g. "poetry") are kept by a catch-all
+// member and dropped by the adapter, so future API additions don't break us.
+// Excess object keys (footnotes, audioLinks, …) are ignored by default.
 
-import { z } from "zod";
+import { Schema } from "effect";
 
 // verse.content is a mixed array: string segments, { noteId } footnote refs,
 // and { text, wordsOfJesus? } formatted segments (red-letter text). The API
 // added the formatted shape without notice; rejecting it dropped whole verses.
-export const RawVerseContentItemSchema = z.union([
-  z.string(),
-  z.object({ noteId: z.number() }),
-  z.object({ text: z.string(), wordsOfJesus: z.boolean().optional() }).passthrough(),
+export const RawVerseContentItemSchema = Schema.Union([
+  Schema.String,
+  Schema.Struct({ noteId: Schema.Number }),
+  Schema.Struct({ text: Schema.String, wordsOfJesus: Schema.optional(Schema.Boolean) }),
 ]);
 
-export const RawVerseSchema = z.object({
-  type: z.literal("verse"),
-  number: z.number(),
-  content: z.array(RawVerseContentItemSchema),
+export const RawVerseSchema = Schema.Struct({
+  type: Schema.Literal("verse"),
+  number: Schema.Number,
+  content: Schema.Array(RawVerseContentItemSchema),
 });
 
-// z.discriminatedUnion rejects unknown "type" values — that's acceptable for
-// v1. If helloao adds new types, the item is dropped by the filter in the
-// adapter (unknown items produce a parse error and are excluded).
-// We use a passthrough object as the catch-all so the schema itself doesn't
-// throw on unknown types.
-const RawHeadingSchema = z.object({
-  type: z.literal("heading"),
-  content: z.array(z.string()),
+export type RawVerse = typeof RawVerseSchema.Type;
+
+const RawHeadingSchema = Schema.Struct({
+  type: Schema.Literal("heading"),
+  content: Schema.Array(Schema.String),
 });
 
-const RawLineBreakSchema = z.object({
-  type: z.literal("line_break"),
+const RawLineBreakSchema = Schema.Struct({
+  type: Schema.Literal("line_break"),
 });
 
-// Known chapter content item types. Anything else is an unknown object — the
-// adapter filters to only type==="verse" so unknown types are silently dropped.
-export const RawChapterContentItemSchema = z.union([
+// Known chapter content item types, plus a catch-all object with a `type`
+// field. A verse that fails RawVerseSchema also lands in the catch-all; the
+// adapter re-checks every `type: "verse"` item against RawVerseSchema.
+export const RawChapterContentItemSchema = Schema.Union([
   RawVerseSchema,
   RawHeadingSchema,
   RawLineBreakSchema,
-  // Catch-all: accept any object with a type field so unknown future types
-  // don't cause a schema failure at the top level.
-  z.object({ type: z.string() }).passthrough(),
+  Schema.Struct({ type: Schema.String }),
 ]);
 
-export const RawChapterResponseSchema = z.object({
-  translation: z.object({ id: z.string() }),
-  book: z.object({ id: z.string() }),
-  chapter: z.object({
-    number: z.number(),
-    content: z.array(RawChapterContentItemSchema),
+export const RawChapterResponseSchema = Schema.Struct({
+  translation: Schema.Struct({ id: Schema.String }),
+  book: Schema.Struct({ id: Schema.String }),
+  chapter: Schema.Struct({
+    number: Schema.Number,
+    content: Schema.Array(RawChapterContentItemSchema),
   }),
-  // footnotes, audioLinks, etc. are present in the real API but out of v1 scope.
-  // passthrough allows them without failing.
-}).passthrough();
+});

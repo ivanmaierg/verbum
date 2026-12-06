@@ -7,39 +7,31 @@ import { runVod } from "@/cli/vod";
 import { withLoading } from "@/cli/loading";
 import { VERSE_POOL } from "@/cli/verse-pool-data";
 import { pickVerseForDate } from "@/application/verse-pool";
-import type { BibleRepository } from "@/application/ports/bible-repository";
+import { Effect } from "effect";
 import type { Chapter } from "@/domain/passage";
 import { makeTranslationId } from "@/domain/translations";
+import { NetworkError } from "@/domain/errors";
+import { failingRepositoryLayer, stubRepositoryLayer } from "@/testing/stub-layers";
 
 // Build a repo stub that returns a one-verse chapter matching whatever
 // reference is requested. The verse text is unique per (book, chapter, verse)
 // so we can assert what reached stdout.
-const stubRepo: BibleRepository = {
-  getChapter: async (_translation, book, chapter) => {
-    // Return a chapter with verses 1..50 so any pool entry resolves.
-    const verses = Array.from({ length: 50 }, (_, i) => ({
-      number: i + 1,
-      text: `STUB ${book} ${chapter}:${i + 1}`,
-    }));
-    return {
-      ok: true,
-      value: {
-        translationId: makeTranslationId("BSB"),
-        book,
-        chapter,
-        verses,
-      } satisfies Chapter,
-    };
-  },
-};
+const stubRepo = stubRepositoryLayer((_translation, book, chapter) => {
+  // Return a chapter with verses 1..50 so any pool entry resolves.
+  const verses = Array.from({ length: 50 }, (_, i) => ({
+    number: i + 1,
+    text: `STUB ${book} ${chapter}:${i + 1}`,
+  }));
+  return Effect.succeed({
+    translationId: makeTranslationId("BSB"),
+    book,
+    chapter,
+    verses,
+  } satisfies Chapter);
+});
 
 // Failing repo stub — simulates a network error from getChapter.
-const failingRepo: BibleRepository = {
-  getChapter: async () => ({
-    ok: false,
-    error: { kind: "network", message: "simulated failure" },
-  }),
-};
+const failingRepo = failingRepositoryLayer(NetworkError.make({ message: "simulated failure" }));
 
 describe("smoke — verbum vod exit-1 path (repo failure)", () => {
   it("runVod returns 1 and writes network error to stderr when repo fails", async () => {

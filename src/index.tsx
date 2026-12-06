@@ -4,13 +4,12 @@
 
 import { run } from "./cli/run";
 import { tuiDriver } from "./tui/tui-driver";
-import { createHelloAoBibleRepository } from "@/api/hello-ao-bible-repository";
+import { AppLayer } from "@/runtime/app-layer";
 
 const argv = Bun.argv.slice(2);
 
 if (argv.length === 0) {
-  const repo = createHelloAoBibleRepository();
-  await tuiDriver(repo);
+  await tuiDriver(AppLayer);
   process.exit(0);
 }
 
