@@ -469,7 +469,7 @@ Ivan's decisions (2026-12-06): Effect + Effect UI + `@effect/ui-opentui` (§8 D2
 
 Known follow-ups:
 
-- `ReaderState` / `ReaderAction` use opaque `Schema.declare` in the Effect UI model; full Schemas only if devtools or the message log need to encode them.
+- Done: `ReaderState`, `ReaderAction` and the dimmed page have full Schemas (`src/tui/reader/reader-state.ts`); the types derive from them.
 - Favorite translations (roadmap v1) are not built.
 - The binary is about 76 MB (Bun runtime embedded); CLI start-up is about 0.1 s because the TUI loads lazily.
 

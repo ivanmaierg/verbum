@@ -3,11 +3,11 @@ import { suggestBooks } from "@/domain/book-suggestions";
 import { chaptersForBook } from "@/domain/book-chapters";
 import { bookIdFromCanonical } from "@/domain/book-id";
 import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
-import type { BookSuggestion } from "@/domain/book-suggestions";
-import type { Reference } from "@/domain/reference";
-import type { ParseError, RepoError } from "@/domain/errors";
-import type { Passage } from "@/domain/passage";
 import type { Translation, TranslationId } from "@/domain/translations";
+// The state and action types come from their Schemas (reader-state.ts).
+import type { ReaderAction, ReaderState } from "@/tui/reader/reader-state";
+
+export type { ReaderAction, ReaderState, TranslationPickerSubState } from "@/tui/reader/reader-state";
 
 export const VERSES_PER_PAGE = 15;
 
@@ -29,57 +29,6 @@ export function recomputeVisible(items: Translation[], query: string): Translati
 export function withTranslation<T extends TranslationFields>(base: T, src: TranslationFields): T {
   return { ...base, translationId: src.translationId, translationName: src.translationName };
 }
-
-export type TranslationPickerSubState = {
-  status: "loading" | "ready" | "error";
-  query: string;
-  items: Translation[];
-  visibleItems: Translation[];
-  selectedIndex: number;
-};
-
-export type ReaderState =
-  | { kind: "awaiting"; query: string; parseError: ParseError | null; suggestions: BookSuggestion[]; selectedIndex: number; phase: "book" | "chapter"; chapters: number[]; bookChosen: BookSuggestion | null }
-  | { kind: "loading"; ref: Reference; intent: "view" | "pick-verse"; translationId: TranslationId; translationName: string }
-  | { kind: "loaded"; passage: Passage; ref: Reference; cursorIndex: number; pageStartIndex: number; versePicker: { selectedIndex: number } | null; translationPicker: TranslationPickerSubState | null; translationId: TranslationId; translationName: string }
-  | { kind: "network-error"; ref: Reference; reason: RepoError; translationId: TranslationId; translationName: string };
-
-export type ReaderAction =
-  | { type: "QueryTyped"; query: string }
-  | { type: "QuerySubmitted" }
-  | { type: "PassageFetched"; passage: Passage }
-  | { type: "FetchFailed"; ref: Reference; reason: RepoError }
-  | { type: "ChapterAdvanced" }
-  | { type: "ChapterRetreated" }
-  | { type: "PaletteReopened" }
-  | { type: "CursorMovedUp" }
-  | { type: "CursorMovedDown" }
-  | { type: "PageAdvanced" }
-  | { type: "PageRetreated" }
-  | { type: "SuggestionMovedUp" }
-  | { type: "SuggestionMovedDown" }
-  | { type: "SuggestionAccepted" }
-  | { type: "BookChosen" }
-  | { type: "ChapterChosen" }
-  | { type: "VersePickerMovedUp" }
-  | { type: "VersePickerMovedDown" }
-  | { type: "VersePickerMovedLeft" }
-  | { type: "VersePickerMovedRight" }
-  | { type: "VersePickerAccepted" }
-  | { type: "VersePickerCancelled" }
-  | { type: "PickerBackedOut" }
-  | { type: "ChapterGridMovedUp" }
-  | { type: "ChapterGridMovedDown" }
-  | { type: "ChapterGridMovedLeft" }
-  | { type: "ChapterGridMovedRight" }
-  | { type: "TranslationPickerOpened" }
-  | { type: "TranslationsFetched"; translations: Translation[] }
-  | { type: "TranslationFetchFailed" }
-  | { type: "TranslationPickerQueryTyped"; query: string }
-  | { type: "TranslationPickerMovedUp" }
-  | { type: "TranslationPickerMovedDown" }
-  | { type: "TranslationPickerAccepted" }
-  | { type: "TranslationPickerDismissed" };
 
 const handlers = {
   QueryTyped: (s: ReaderState, a: Extract<ReaderAction, { type: "QueryTyped" }>): ReaderState => {

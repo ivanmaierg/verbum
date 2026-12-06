@@ -4,7 +4,7 @@
 // The app component wires them; these stay testable without a terminal.
 
 import type { Session } from "@/core/protocol";
-import type { Passage } from "@/domain/passage";
+import type { DimmedPage } from "@/tui/app/messages";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import { DEFAULT_TRANSLATION_ID, makeTranslationId } from "@/domain/translations";
 
@@ -15,12 +15,8 @@ export const DEFAULT_TRANSLATION: CurrentTranslation = {
   name: "Berean Standard Bible",
 };
 
-// The page shown dimmed while the next chapter loads.
-export type DimmedPage = {
-  readonly passage: Passage;
-  readonly cursorIndex: number;
-  readonly pageStartIndex: number;
-};
+// The page shown dimmed while the next chapter loads (its Schema is in messages.ts).
+export type { DimmedPage } from "@/tui/app/messages";
 
 // sessionOf — what to save for a loaded chapter: the chapter, the verse at
 // the cursor, and the translation. Nothing for other states.
