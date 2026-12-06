@@ -12,6 +12,7 @@ import { makeBookId } from "@/domain/book-id";
 import { makeTranslationId } from "@/domain/translations";
 import { CacheError, NetworkError } from "@/domain/errors";
 import type { Reference } from "@/domain/reference";
+import { memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
 import { failingRepositoryLayer, stubRepositoryLayer, verbumOver } from "@/testing/stub-layers";
 
 const book = (usfm: string) => {
@@ -218,6 +219,25 @@ describe("Verbum translations", () => {
     };
     const layer = verbumOver(stubRepositoryLayer(() => Effect.die("unused"), () => Effect.succeed([kjv])));
     expect(await withVerbum((v) => v.listTranslations, layer)).toEqual([kjv]);
+  });
+
+  it("favoriteTranslations reads the saved favorites; rememberFavorites replaces them", async () => {
+    const layer = verbumOver(
+      stubRepositoryLayer(() => Effect.die("unused")),
+      undefined,
+      memoryPreferencesStoreLayer(undefined, ["KJV"]),
+    );
+    const [before, after] = await withVerbum(
+      (v) =>
+        Effect.gen(function* () {
+          const before = yield* v.favoriteTranslations;
+          yield* v.rememberFavorites([makeTranslationId("WEB"), makeTranslationId("KJV")]);
+          return [before, yield* v.favoriteTranslations] as const;
+        }),
+      layer,
+    );
+    expect(before).toEqual([makeTranslationId("KJV")]);
+    expect(after).toEqual([makeTranslationId("WEB"), makeTranslationId("KJV")]);
   });
 
   it("readChapter in another translation reads and prefetches in that translation", async () => {

@@ -8,7 +8,8 @@
 > - **Location:** `preferences.json` in the platform config directory: `~/Library/Application Support/verbum` on macOS, `$XDG_CONFIG_HOME/verbum` or `~/.config/verbum` on Linux. `VERBUM_CONFIG_DIR` overrides it. It is separate from the chapter cache, so `verbum cache clear` keeps the session.
 > - **Format:** `{ "version": 1, "session": { ref, translationId, translationName } }`, decoded with Effect Schema. A missing, corrupt or unknown-version file means "no session"; the next save replaces it.
 > - **Failure:** saving never fails the app. Without a usable config directory, the session lasts one run (in memory).
-> - **Not stored yet:** favorite translations (roadmap v1 item), bookmarks and history (v2).
+> - **Favorites (added 2026-12-06, follow-up of the port):** the same file holds `favorites`, a list of translation ids. Format: `{ "version": 1, "session"?: { ... }, "favorites"?: ["ENGWEBP", ...] }`; both keys are optional, so a file from before favorites still loads. Each save reads the file, changes its own key and writes it back, one save at a time, so a session save never drops the favorites and the other way round. The picker shows favorites first with a ★; `Tab` toggles one.
+> - **Not stored yet:** bookmarks and history (v2).
 
 ## Context
 
