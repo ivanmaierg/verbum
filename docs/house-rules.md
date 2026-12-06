@@ -2,7 +2,7 @@
 
 > **ADR 0010 (2026-05-11):** This file has been updated to reflect the TypeScript-native architecture. The Go-port portability mandate (ADR 0009) is superseded. Rules 9 and 10 are retired; Rules 7 and 8 are loosened. See [ADR 0010](decisions/0010-typescript-native-architecture.md) for the full decision and rationale.
 >
-> **ADR 0011 (2026-12-06):** verbum is moving to Effect 4. Rules 1, 2, 4, 5 and 12 are amended (see the note under each). See [ADR 0011](decisions/0011-effect-and-effect-ui.md).
+> **ADR 0011 (2026-12-06):** verbum is moving to Effect 4. Rules 1, 2, 4, 5, 8 and 12 are amended (see the note under each). See [ADR 0011](decisions/0011-effect-and-effect-ui.md).
 
 This codebase follows a **TypeScript-native architecture** built on hexagonal foundations. Every rule below is enforceable in code review — cite by number.
 
@@ -210,6 +210,8 @@ Infrastructure (`src/api/`) may continue using them freely where Zod ergonomics 
 
 ## Rule 8 — TUI business state in `useReducer`; `useState` for ephemeral UI only *(loosened — ADR 0010)*
 
+> **ADR 0011 (2026-12-06):** React is gone. TUI business state lives in the pure `readerReducer`, called from the Effect UI component's `update`. UI-only state (spinner frame, terminal width) lives in the component Model. I/O is a Command, never inline.
+
 `useReducer` for business state is mandatory. The previous `[State, Effect | null]` tuple return constraint is retired — it was Bubble Tea parity, not a TypeScript concern.
 
 **New signature:** plain `(state, action) => State`.
@@ -369,7 +371,7 @@ const repo = withCache(
 
 ## Rule 12 — Every async data function returns `Promise<Result<T, E>>`, never bare `Promise<T>`
 
-> **ADR 0011 (2026-12-06):** Superseded for IO: async data functions return `Effect<A, E, R>`. Only the temporary bridge `runAsResult` returns `Promise<Result>`.
+> **ADR 0011 (2026-12-06):** Superseded for IO: async data functions return `Effect<A, E, R>`. Nothing returns `Promise<Result>` any more.
 
 ```ts
 // ❌ AVOID
