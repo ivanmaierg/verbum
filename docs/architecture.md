@@ -8,34 +8,45 @@ Arrows point inward. The domain knows nothing about HTTP, OpenTUI, the filesyste
 
 ## Layers
 
+Since the Effect port (ADR 0011, plan §11) the drivers reach the inside through one headless **core API**, `src/core` (the `Verbum` service and its protocol Schemas). This is opencode's client/core split: every client (CLI, TUI, later an MCP server) is a thin adapter over the same core.
+
 ```
 ┌──────────────────────────────────────────────────────┐
-│ PRESENTATION (drivers)                               │
-│   TUI (Effect UI/OpenTUI)  •  CLI (effect/cli)     │
+│ CLIENTS (drivers)              src/cli  •  src/tui   │
+│   CLI (effect/cli)  •  TUI (Effect UI on OpenTUI)    │
 └─────────────────────┬────────────────────────────────┘
-                      │ calls use cases
+                      │ imports only @/core and @/domain
                       ▼
 ┌──────────────────────────────────────────────────────┐
-│ APPLICATION (use cases)                              │
-│   GetPassage  •  ListTranslations                    │
-│   RememberLastPosition (orchestrates ports)          │
+│ CORE API                                   src/core  │
+│   Verbum: readPassage · readChapter · verseOfTheDay  │
+│           cacheLocation · clearCache                 │
+│   protocol: Reference / Passage / error Schemas      │
+└─────────────────────┬────────────────────────────────┘
+                      │ runs use cases
+                      ▼
+┌──────────────────────────────────────────────────────┐
+│ APPLICATION (use cases + ports)     src/application  │
+│   getPassage · getChapter · pickVerseForDate         │
+│   BibleRepository (port, an Effect service)          │
 └─────────────────────┬────────────────────────────────┘
                       │ depends on PORTS only
                       ▼
 ┌──────────────────────────────────────────────────────┐
-│ DOMAIN (the heart)                                   │
-│   Reference, Passage, Book, Verse, Translation       │
-│   ReferenceParser, BookCatalog                       │
-│   Pure. Zero IO. Zero deps.                          │
+│ DOMAIN (the heart)                       src/domain  │
+│   Reference, Passage, Verse, BookId, error unions    │
+│   Pure. Zero IO.                                     │
 └──────────────────────────────────────────────────────┘
                       ▲ implements ports
-                      │
 ┌─────────────────────┴────────────────────────────────┐
-│ INFRASTRUCTURE (driven adapters)                     │
-│   HelloAoBibleRepository (HTTP + Zod)                │
-│   FilesystemCache  •  JsonPreferencesStore           │
+│ INFRASTRUCTURE (driven adapters)            src/api  │
+│   HelloAoBibleRepository (HttpClient + Schema)       │
+│   CachedBibleRepository (KeyValueStore on disk)      │
 └──────────────────────────────────────────────────────┘
+  src/runtime (AppLayer) wires it all; only src/index.ts imports it.
 ```
+
+**Import rule (house rule 15):** `src/cli` and `src/tui` import `@/core` and the pure `@/domain`, never `@/application`, `@/api` or `@/runtime`. `src/core/import-rule.test.ts` enforces it.
 
 ## Tech stack
 

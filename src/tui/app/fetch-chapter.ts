@@ -1,11 +1,10 @@
-// Why: I/O in Effect UI is a Command. FetchChapter runs the getChapter use
-// case against the app's BibleRepository and answers with a reader action,
-// so the pure readerReducer stays the only place that changes reader state.
+// Why: I/O in Effect UI is a Command. FetchChapter asks the core (Verbum) for
+// a chapter and answers with a reader action, so the pure readerReducer stays
+// the only place that changes reader state.
 
 import { Effect } from "effect";
 import { Command } from "effect/ui";
-import { getChapter } from "@/application/get-chapter";
-import { BibleRepository } from "@/application/ports/bible-repository";
+import { Verbum } from "@/core/verbum";
 import { AppMessage, ReferenceSchema } from "@/tui/app/messages";
 
 export class FetchChapter extends Command.Service<FetchChapter>()("verbum/FetchChapter", {
@@ -14,10 +13,9 @@ export class FetchChapter extends Command.Service<FetchChapter>()("verbum/FetchC
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const repo = yield* BibleRepository;
+      const verbum = yield* Verbum;
       return ({ ref }) =>
-        getChapter(ref).pipe(
-          Effect.provideService(BibleRepository, repo),
+        verbum.readChapter(ref).pipe(
           Effect.match({
             onSuccess: (passage) =>
               AppMessage.DispatchedReaderAction({ action: { type: "PassageFetched", passage } }),

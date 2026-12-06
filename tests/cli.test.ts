@@ -7,7 +7,7 @@ import { ChapterCache } from "@/api/cached-bible-repository";
 import { CacheError } from "@/domain/errors";
 import { run } from "@/cli/run";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
-import { jsonResponse, noCacheLayer, stubFetch } from "@/testing/stub-layers";
+import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import { captureOutput } from "@/testing/capture-output";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 import pkg from "../package.json" with { type: "json" };
@@ -15,10 +15,7 @@ import pkg from "../package.json" with { type: "json" };
 const fetch = stubFetch((url) =>
   url.endsWith("/BSB/JHN/3.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404),
 );
-const layer = Layer.merge(
-  HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)),
-  noCacheLayer,
-);
+const layer = verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)));
 const verbum = (...argv: string[]) => captureOutput(() => run(argv, layer));
 
 const JOHN_3_16 =
@@ -112,7 +109,7 @@ describe("verbum cache clear", () => {
       }),
     });
     const { result, stdout } = await captureOutput(() =>
-      run(["cache", "clear"], Layer.merge(repoLayer, cache)),
+      run(["cache", "clear"], verbumOver(repoLayer, cache)),
     );
     expect(result).toBe(0);
     expect(cleared).toBe(1);
@@ -125,7 +122,7 @@ describe("verbum cache clear", () => {
       clear: Effect.fail(CacheError.make({ message: "permission denied" })),
     });
     const { result, stderr } = await captureOutput(() =>
-      run(["cache", "clear"], Layer.merge(repoLayer, cache)),
+      run(["cache", "clear"], verbumOver(repoLayer, cache)),
     );
     expect(result).toBe(1);
     expect(stderr).toContain("could not clear the chapter cache — permission denied");

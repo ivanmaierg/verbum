@@ -5,12 +5,10 @@
 import { Effect, Layer, Schema } from "effect";
 import { CliError, Command } from "effect/cli";
 import { BunServices } from "@effect/platform-bun";
-import type { BibleRepository } from "@/application/ports/bible-repository";
 import { CacheError, ParseError, type RepoError } from "@/domain/errors";
-import type { ChapterCache } from "@/api/cached-bible-repository";
+import type { Verbum } from "@/core/verbum";
 import { renderCacheError, renderParseError, renderRepoError } from "@/cli/render";
 import { makeVerbumCommand } from "@/cli/command";
-import { AppLayer } from "@/runtime/app-layer";
 import pkg from "../../package.json" with { type: "json" };
 
 const isParseError = Schema.is(ParseError);
@@ -39,7 +37,7 @@ function exitCodeFor(
 // run — 0 on success (output on stdout), otherwise exitCodeFor.
 export function run(
   argv: ReadonlyArray<string>,
-  layer: Layer.Layer<BibleRepository | ChapterCache> = AppLayer,
+  layer: Layer.Layer<Verbum>,
   now: () => Date = () => new Date(),
 ): Promise<number> {
   return Effect.runPromise(

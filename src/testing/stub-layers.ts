@@ -5,6 +5,7 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { BibleRepository } from "@/application/ports/bible-repository";
 import { ChapterCache } from "@/api/cached-bible-repository";
+import { Verbum, VerbumLayer } from "@/core/verbum";
 import type { Chapter } from "@/domain/passage";
 import type { RepoError } from "@/domain/errors";
 import type { BookId } from "@/domain/book-id";
@@ -22,6 +23,12 @@ export const noCacheLayer: Layer.Layer<ChapterCache> = Layer.succeed(ChapterCach
   location: "test (no cache)",
   clear: Effect.void,
 });
+
+// The real core over test adapters: what run() and the TUI take.
+export const verbumOver = (
+  repository: Layer.Layer<BibleRepository>,
+  cache: Layer.Layer<ChapterCache> = noCacheLayer,
+): Layer.Layer<Verbum> => VerbumLayer.pipe(Layer.provide(Layer.merge(repository, cache)));
 
 export const stubRepositoryLayer = (getChapter: GetChapter): Layer.Layer<BibleRepository> =>
   Layer.succeed(BibleRepository, { getChapter });

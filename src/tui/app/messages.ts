@@ -7,7 +7,6 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import type { ReaderAction, ReaderState } from "@/tui/reader/reader-reducer";
-import type { Reference } from "@/domain/reference";
 
 const isObjectWith =
   (key: string) =>
@@ -22,9 +21,7 @@ export const ReaderActionSchema = Schema.declare(
   (u): u is ReaderAction => isObjectWith("type")(u),
 );
 
-export const ReferenceSchema = Schema.declare(
-  (u): u is Reference => isObjectWith("book")(u) && isObjectWith("verses")(u),
-);
+export { ReferenceSchema } from "@/core/protocol";
 
 // Messages are facts, past tense, verb first (Effect UI naming).
 export const AppMessage = UiSchema.TaggedEnum({

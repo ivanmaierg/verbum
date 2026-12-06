@@ -1,7 +1,7 @@
 import { describe, it, expect } from "bun:test";
 import { pickVerseForDate, dayOfYear } from "@/application/verse-pool";
 import type { PoolEntry } from "@/application/verse-pool";
-import { VERSE_POOL } from "@/cli/verse-pool-data";
+import { VERSE_POOL } from "@/application/verse-pool-data";
 import { makeBookId } from "@/domain/book-id";
 
 // === C1: dayOfYear + picker tests use a fixture pool (Option B) ===
