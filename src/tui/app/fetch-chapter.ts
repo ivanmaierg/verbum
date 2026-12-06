@@ -56,6 +56,8 @@ export class FetchTranslations extends Command.Service<FetchTranslations>()(
 // RememberSession — save where the reader is (Ivan, option B). Never fails.
 export class RememberSession extends Command.Service<RememberSession>()("verbum/RememberSession", {
   args: { session: Session },
+  // Saves run one at a time, in the order they were issued (R3-003).
+  mode: "queue",
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -70,6 +72,9 @@ export class RememberSession extends Command.Service<RememberSession>()("verbum/
 // failed save is not worth an error on screen.
 export class RememberFavorites extends Command.Service<RememberFavorites>()("verbum/RememberFavorites", {
   args: { translationId: Schema.String, favorite: Schema.Boolean },
+  // One at a time, in issue order: a slow earlier toggle never lands after
+  // a newer one (R3-003).
+  mode: "queue",
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
