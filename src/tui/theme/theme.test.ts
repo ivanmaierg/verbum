@@ -6,6 +6,7 @@ import {
   TOKEN_NAMES,
   colorDepthFor,
   contrastRatio,
+  mixHex,
   nearestAnsi256,
   themeFor,
   themeNameFor,
@@ -176,6 +177,24 @@ describe("themeFor (the styles a view spreads into an element)", () => {
     const s = themeFor("incunable", "ansi16").selection;
     expect(s.fg.intent).toBe("indexed");
     expect(s.bg?.intent).toBe("indexed");
+  });
+
+  it("the rain fades from the signal color into the ground", () => {
+    const [head, mid, tail] = themeFor("fresco", "truecolor").rain;
+    expect(head).toBe(themeFor("fresco", "truecolor").signal);
+    // 55% and 26% of #5fe8d2 over #1e1e1e, as the mock's color-mix.
+    expect(mid.fg.toInts().slice(0, 3)).toEqual([0x42, 0x8d, 0x81]);
+    expect(tail.fg.toInts().slice(0, 3)).toEqual([0x2f, 0x53, 0x4d]);
+    expect(mixHex("#ffffff", "#000000", 0.5)).toBe("#808080");
+  });
+
+  it("without colors the rain is bold, plain and dim; with 16 colors its tail is the dimmed signal slot", () => {
+    const none = themeFor("fresco", "none").rain;
+    expect(none.map((s) => s.attributes)).toEqual([TextAttributes.BOLD, TextAttributes.NONE, TextAttributes.DIM]);
+    expect(none.every((s) => s.fg.intent === "default")).toBe(true);
+    const sixteen = themeFor("fresco", "ansi16").rain;
+    expect(sixteen[1].fg.intent).toBe("indexed");
+    expect(sixteen[1].attributes).toBe(TextAttributes.DIM);
   });
 
   it("the same theme is built once", () => {

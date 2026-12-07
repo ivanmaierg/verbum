@@ -3,8 +3,8 @@ import { Effect } from "effect";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { debugLogLayer, terminalProblem, widthMethodOverride } from "@/tui/run-tui";
-import { isStaleResult } from "@/tui/app/app";
+import { debugLogLayer, motionFor, terminalProblem, widthMethodOverride } from "@/tui/run-tui";
+import { isStaleResult, screenAfter } from "@/tui/app/app";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import type { Reference } from "@/domain/reference";
 import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
@@ -25,6 +25,45 @@ describe("terminalProblem (TUI start guard)", () => {
 
   it("accepts a 60×20 TTY", () => {
     expect(terminalProblem({ isTTY: true, columns: 60, rows: 20 })).toBeNull();
+  });
+});
+
+describe("motionFor (VERBUM_NO_MOTION turns every animation off)", () => {
+  it("motion is on in an interactive terminal", () => {
+    expect(motionFor({}, true)).toBe(true);
+  });
+
+  it("VERBUM_NO_MOTION=1 turns it off; an empty value or 0 does not", () => {
+    expect(motionFor({ VERBUM_NO_MOTION: "1" }, true)).toBe(false);
+    expect(motionFor({ VERBUM_NO_MOTION: "true" }, true)).toBe(false);
+    expect(motionFor({ VERBUM_NO_MOTION: "" }, true)).toBe(true);
+    expect(motionFor({ VERBUM_NO_MOTION: "0" }, true)).toBe(true);
+  });
+
+  it("a terminal that is not interactive has no motion", () => {
+    expect(motionFor({}, false)).toBe(false);
+    expect(motionFor({}, undefined)).toBe(false);
+  });
+});
+
+describe("screenAfter (the welcome screen and the reader)", () => {
+  const palette: ReaderState = { kind: "awaiting", query: "john 3", parseError: null, suggestions: [], selectedIndex: -1, phase: "book", chapters: [], bookChosen: null };
+
+  it("typing keeps the welcome screen; Enter opens the reader", () => {
+    expect(screenAfter("welcome", palette, { type: "QueryTyped", query: "john 3:1" })).toBe("welcome");
+    expect(screenAfter("welcome", palette, { type: "QuerySubmitted" })).toBe("reader");
+  });
+
+  it("Escape in a palette with nothing behind it returns to the welcome screen", () => {
+    expect(screenAfter("reader", palette, { type: "PaletteDismissed" })).toBe("welcome");
+  });
+
+  it("Escape in a palette over a chapter, or in its chapter grid, stays in the reader", () => {
+    const loading: ReaderState = { kind: "loading", ref: { book: "JHN" as import("@/domain/book-id").BookId, chapter: 3, verses: { start: 1, end: 1 } }, intent: "view", translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
+    const failed: ReaderState = { kind: "network-error", ref: loading.ref, reason: { _tag: "NetworkError", message: "x" }, translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
+    expect(screenAfter("reader", { ...palette, returnTo: failed }, { type: "PaletteDismissed" })).toBe("reader");
+    expect(screenAfter("reader", { ...palette, phase: "chapter" }, { type: "PaletteDismissed" })).toBe("reader");
+    expect(screenAfter("reader", palette, { type: "QueryTyped", query: "x" })).toBe("reader");
   });
 });
 

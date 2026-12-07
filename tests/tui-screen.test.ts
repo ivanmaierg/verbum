@@ -30,7 +30,7 @@ type Look = { readonly theme: ThemeName; readonly colors: ColorDepth; readonly g
 const FRESCO: Look = { theme: "fresco", colors: "truecolor" };
 
 const mountAt = (width: number, height: number, look: Look = FRESCO) =>
-  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, glyphs: "rich", ...look }, { width, height });
+  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, glyphs: "rich", motion: false, ...look }, { width, height });
 type Mounted = Effect.Success<ReturnType<typeof mountAt>>;
 
 const runAt = <A>(
@@ -59,8 +59,6 @@ const frameWith = (app: Mounted, text: string) =>
 
 const openJohn3 = (app: Mounted) =>
   Effect.gen(function* () {
-    yield* app.pressKey("x");
-    yield* app.settle;
     yield* app.typeText("john 3");
     yield* app.pressEnter;
     return yield* frameWith(app, "Nicodemus");
@@ -103,6 +101,101 @@ describe("TUI colors", () => {
     // Blank cells too: the backdrop gives them the default foreground.
     const forcedWhite = spans.filter((s) => s.fg.intent === "rgb" && s.fg.toInts().slice(0, 3).join() === "255,255,255");
     expect(forcedWhite.map((s) => s.text)).toEqual([]);
+  });
+});
+
+describe("welcome screen", () => {
+  const hexOf = (fg: { toInts(): number[] }) =>
+    "#" + fg.toInts().slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+
+  it("shows the inscription, the incipit, the prompt and the HUD, in the terminal's size", async () => {
+    for (const [width, height] of SIZES) {
+      const frame = await runAt(width, height, (app) => app.render);
+      const rows = usedRows(frame);
+      expect(rows).toHaveLength(height);
+      expect(frame).toContain("██╗   ██╗███████╗██████╗ ██████╗ ██╗   ██╗███╗   ███╗");
+      expect(frame).toContain("I N · P R I N C I P I O · E R A T · V E R B V M");
+      expect(frame).toContain("Ioannes I, 1");
+      expect(frame).toContain("▸ ▌");
+      expect(rows[height - 1]).toContain("VERBVM │ BSB │ ◆ ready");
+    }
+  });
+
+  it("the keys type the reference in the prompt; Backspace removes; Enter opens it", async () => {
+    const frames = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* app.typeText("john 4");
+        yield* app.settle;
+        const typed = yield* app.render;
+        yield* app.pressKey("\u007f");
+        yield* app.typeText("3");
+        yield* app.settle;
+        const corrected = yield* app.render;
+        yield* app.pressEnter;
+        const opened = yield* frameWith(app, "Nicodemus");
+        return { typed, corrected, opened };
+      }),
+    );
+    expect(frames.typed).toContain("▸ john 4▌");
+    expect(frames.typed).toContain("↵ open John 4");
+    expect(frames.corrected).toContain("▸ john 3▌");
+    expect(frames.opened).toContain("IOANNES · III");
+  });
+
+  it("Escape in the palette opened from the welcome screen returns to it, with what was typed", async () => {
+    const frames = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* app.typeText("jo");
+        yield* app.pressKey("/");
+        const palette = yield* frameWith(app, "INDEX");
+        yield* app.pressEscape;
+        const back = yield* frameWith(app, "I N · P R I N C I P I O");
+        return { palette, back };
+      }),
+    );
+    expect(frames.palette).toContain("Books");
+    expect(frames.back).not.toContain("INDEX");
+    expect(frames.back).toContain("▸ jo▌");
+  });
+
+  it("uses the tokens and the terminal's own text color: VERB default, VM gold, no fixed white", async () => {
+    const spans = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* app.settle;
+        return app.setup.captureSpans().lines.flatMap((line) => line.spans);
+      }),
+    );
+    const white = spans.filter((s) => s.fg.intent === "rgb" && s.fg.toInts().slice(0, 3).join() === "255,255,255");
+    expect(white.map((s) => s.text)).toEqual([]);
+    const verb = spans.find((s) => s.text.includes("██╗   ██╗███████╗"));
+    expect(verb?.fg.intent).toBe("default");
+    const vm = spans.find((s) => s.text.includes("███╗   ███╗"));
+    expect(hexOf(vm!.fg)).toBe(PALETTES.fresco.gold);
+    expect(hexOf(spans.find((s) => s.text.includes("I N · P R"))!.fg)).toBe(PALETTES.fresco.stone);
+    expect(hexOf(spans.find((s) => s.text.includes("▸"))!.fg)).toBe(PALETTES.fresco.signal);
+  });
+
+  it("with motion the rain moves; without motion it stands still", async () => {
+    const rainOf = (frame: string) => frame.split("\n").map((row) => row.replace(/[^Α-Ω]/g, " ")).join("\n");
+    const framesWith = (motion: boolean) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const app = yield* OpenTuiTest.mount(
+            App,
+            { columns: 96, rows: 32, resume: null, glyphs: "rich", motion, ...FRESCO },
+            { width: 96, height: 32 },
+          );
+          const first = rainOf(yield* app.render);
+          yield* Effect.sleep("700 millis");
+          return { first, later: rainOf(yield* app.render) };
+        }).pipe(Effect.scoped, Effect.provide(appLayer)),
+      );
+    const moving = await framesWith(true);
+    expect(moving.first).toMatch(/[Α-Ω]/);
+    expect(moving.later).not.toBe(moving.first);
+    const still = await framesWith(false);
+    expect(still.first).toMatch(/[Α-Ω]/);
+    expect(still.later).toBe(still.first);
   });
 });
 
@@ -202,10 +295,9 @@ describe("TUI fits the terminal", () => {
   it("the chapter grid of a long book stays inside the frame at 60x20", async () => {
     const frame = await runAt(60, 20, (app) =>
       Effect.gen(function* () {
-        yield* app.pressKey("x");
-        yield* app.settle;
+        // Enter on the welcome prompt: Psalms is a book, so its chapter grid opens.
         yield* app.typeText("psalms");
-        yield* app.pressKey("\t");
+        yield* app.pressEnter;
         yield* frameWith(app, "Pick a chapter");
         // Down 14 rows: chapter 141, the last row of the 150 chapters.
         for (let i = 0; i < 14; i++) yield* app.pressArrow("down");

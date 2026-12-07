@@ -85,6 +85,20 @@ const commandsFor = (prev: ReaderState, next: ReaderState) => {
   ];
 };
 
+// One frame of the welcome screen's rain (the mock's rate).
+export const RAIN_TICK_MS = 110;
+
+// screenAfter — the screen after a reader action.
+//   - Enter on the welcome screen's prompt opens the reader (the chapter, or
+//     the palette when the query needs one more step).
+//   - Escape in a palette with nothing behind it returns to the welcome
+//     screen.
+export function screenAfter(screen: "welcome" | "reader", prev: ReaderState, action: ReaderAction): "welcome" | "reader" {
+  if (screen === "welcome") return action.type === "QuerySubmitted" ? "reader" : "welcome";
+  const nothingBehind = prev.kind === "awaiting" && prev.phase === "book" && prev.returnTo === undefined;
+  return action.type === "PaletteDismissed" && nothingBehind ? "welcome" : "reader";
+}
+
 export const App = OpenTui.component({
   name: "VerbumApp",
   // resume: the saved session, if any — the app then skips the welcome screen.
@@ -96,6 +110,8 @@ export const App = OpenTui.component({
     theme: ThemeNameSchema,
     colors: ColorDepthSchema,
     glyphs: GlyphModeSchema,
+    // false: no animation (VERBUM_NO_MOTION, or a terminal that is not interactive).
+    motion: Schema.Boolean,
   }),
   model: Schema.Struct({
     screen: Schema.Literals(["welcome", "reader"]),
@@ -113,6 +129,9 @@ export const App = OpenTui.component({
     colors: ColorDepthSchema,
     // The glyph set: the design's, or the plain fallbacks (chrome.ts).
     glyphs: GlyphModeSchema,
+    // Whether anything moves, and the frame of the welcome screen's rain.
+    motion: Schema.Boolean,
+    rainTick: Schema.Number,
   }),
   message: AppMessage,
 }).make({
@@ -130,6 +149,8 @@ export const App = OpenTui.component({
         theme: $.props.theme,
         colors: $.props.colors,
         glyphs: $.props.glyphs,
+        motion: $.props.motion,
+        rainTick: 0,
       });
     }
     const reader = resumeState(resume);
@@ -144,10 +165,12 @@ export const App = OpenTui.component({
       theme: $.props.theme,
       colors: $.props.colors,
       glyphs: $.props.glyphs,
+      motion: $.props.motion,
+      rainTick: 0,
     }).run(FetchChapter.make({ ref: resume.ref, translationId: resume.translationId }));
   },
   update: {
-    PressedKeyOnWelcome: ($) => $.evolve({ screen: "reader" as const }),
+    OpenedPaletteFromWelcome: ($) => $.evolve({ screen: "reader" as const }),
     DispatchedReaderAction: ($, { action }) => {
       const prev = $.model.reader;
       // Enter on the palette's Quit command: the app exits (the reducer cannot).
@@ -157,6 +180,7 @@ export const App = OpenTui.component({
       const paginate = paginateFor($.model.columns, $.model.rows);
       const next = withCurrentTranslation(prev, readerReducer(prev, action, paginate), $.model.translation);
       return $.evolve({
+        screen: screenAfter($.model.screen, prev, action),
         reader: next,
         translation: translationAfter(next, $.model.translation),
         dimmed: dimmedAfter(prev, next, $.model.dimmed),
@@ -174,6 +198,7 @@ export const App = OpenTui.component({
       }).run(...commandsFor(prev, next));
     },
     TickedSpinner: ($) => $.evolve({ spinnerFrame: (n) => n + 1 }),
+    TickedRain: ($) => $.evolve({ rainTick: (n) => n + 1 }),
     // A new size changes the pages: the page start follows the cursor.
     ResizedTerminal: ($, { columns, rows }) =>
       $.evolve({ columns, rows, reader: repaginated($.model.reader, paginateFor(columns, rows)) }),
@@ -181,7 +206,7 @@ export const App = OpenTui.component({
   },
   subscriptions: ({ model }) => [
     OpenTuiSubscription.onKeyPress(
-      ({ key, ctrl, meta }) => messageForKey(model.screen, model.reader, key, { ctrl, meta }),
+      ({ key, ctrl, meta, sequence }) => messageForKey(model.screen, model.reader, key, { ctrl, meta, sequence }),
       { preventDefault: true },
     ),
     // The spinner ticks only while a chapter loads with nothing to show.
@@ -190,6 +215,23 @@ export const App = OpenTui.component({
       Subscription.make(
         "spinner",
         Stream.tick(Duration.millis(80)).pipe(Stream.map(() => AppMessage.TickedSpinner())),
+      ),
+    // The rain of the welcome screen, unless motion is off.
+    model.screen === "welcome" &&
+      model.motion &&
+      Subscription.make(
+        "rain",
+        Stream.tick(Duration.millis(RAIN_TICK_MS)).pipe(Stream.map(() => AppMessage.TickedRain())),
+      ),
+    // A paste on the welcome screen goes into its prompt.
+    model.screen === "welcome" &&
+      OpenTuiSubscription.onPaste(({ text }) =>
+        AppMessage.DispatchedReaderAction({
+          action: {
+            type: "QueryTyped",
+            query: (model.reader.kind === "awaiting" ? model.reader.query : "") + text.replace(/[\r\n]+/g, " "),
+          },
+        }),
       ),
     OpenTuiSubscription.onResize(({ width, height }) => AppMessage.ResizedTerminal({ columns: width, rows: height })),
   ],
@@ -200,7 +242,7 @@ export const App = OpenTui.component({
       h,
       size,
       model.screen === "welcome"
-        ? welcomeView(h, theme, size)
+        ? welcomeView(h, { theme, glyphs: GLYPHS[model.glyphs] }, size, model.reader, model.translation, model.rainTick)
         : readerView(
             h,
             { theme, glyphs: GLYPHS[model.glyphs] },

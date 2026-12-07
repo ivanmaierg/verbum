@@ -22,14 +22,16 @@ export type DimmedPage = typeof DimmedPageSchema.Type;
 
 // Messages are facts, past tense, verb first (Effect UI naming).
 export const AppMessage = UiSchema.TaggedEnum({
-  // Any key on the welcome screen opens the reader.
-  PressedKeyOnWelcome: {},
+  // The palette was opened from the welcome screen ("/", Tab or an arrow).
+  OpenedPaletteFromWelcome: {},
   // A reader action, from a key or an input.
   DispatchedReaderAction: { action: ReaderActionSchema },
   // A chapter fetch finished (PassageFetched or FetchFailed) for this translation.
   SettledChapterFetch: { translationId: Schema.String, action: ReaderActionSchema },
   // The loading spinner advanced one frame.
   TickedSpinner: {},
+  // The rain of the welcome screen advanced one frame.
+  TickedRain: {},
   // The terminal window changed size.
   ResizedTerminal: { columns: Schema.Number, rows: Schema.Number },
   RequestedQuit: {},

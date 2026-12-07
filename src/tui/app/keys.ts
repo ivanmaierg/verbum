@@ -62,10 +62,29 @@ const TRANSLATION_PICKER_KEYS: Record<string, ReaderAction> = {
 //   - q quits on every screen, the palette included (no book name has a q),
 //     except in the translation picker, whose filter can need a q.
 //     Ctrl+C always quits too (the host handles it).
-//   - Welcome: any other key opens the reader.
+//   - Welcome: the screen has no input element, so the keys type the
+//     reference themselves (welcomeKey).
 //   - A key with Ctrl or Meta is never ours: Ctrl+C must reach the host, and
 //     Ctrl+N is not "next chapter".
-export type KeyModifiers = { readonly ctrl?: boolean; readonly meta?: boolean };
+// `sequence` is what the terminal sent for the key (the character, for a
+// printable key).
+export type KeyModifiers = { readonly ctrl?: boolean; readonly meta?: boolean; readonly sequence?: string };
+
+const isPrintable = (sequence: string | undefined): sequence is string =>
+  sequence !== undefined && [...sequence].length === 1 && sequence >= " " && sequence !== "\u007f";
+
+// welcomeKey — the welcome screen's prompt. A printable key adds to the
+// reference, Backspace removes its last character, Enter opens it (nothing
+// happens on an empty prompt). "/", Tab and the arrows open the palette,
+// which keeps what was typed.
+function welcomeKey(state: ReaderState, name: string, sequence: string | undefined): AppMessage | undefined {
+  const query = state.kind === "awaiting" ? state.query : "";
+  if (name === "return" || name === "enter") return query.trim() === "" ? undefined : reader({ type: "QuerySubmitted" });
+  if (name === "backspace") return reader({ type: "QueryTyped", query: [...query].slice(0, -1).join("") });
+  if (name === "/" || name === "tab" || name === "up" || name === "down") return AppMessage.OpenedPaletteFromWelcome();
+  if (isPrintable(sequence)) return reader({ type: "QueryTyped", query: query + sequence });
+  return undefined;
+}
 
 export function messageForKey(
   screen: Screen,
@@ -80,7 +99,7 @@ export function messageForKey(
     return action === undefined ? undefined : reader(action);
   }
   if (name === "q") return AppMessage.RequestedQuit();
-  if (screen === "welcome") return AppMessage.PressedKeyOnWelcome();
+  if (screen === "welcome") return welcomeKey(state, name, modifiers.sequence);
   if (state.kind === "awaiting") {
     const table = state.phase === "chapter" ? PALETTE_CHAPTER_KEYS : PALETTE_BOOK_KEYS;
     const action = table[name];

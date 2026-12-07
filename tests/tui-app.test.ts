@@ -36,7 +36,7 @@ const runApp = <A>(script: (app: Effect.Success<ReturnType<typeof mountApp>>) =>
     }).pipe(Effect.scoped, Effect.provide(appLayer)),
   );
 
-const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich" }, { width: 100, height: 30 });
+const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false }, { width: 100, height: 30 });
 
 // Waits until the frame contains `text` (the fetch runs on a fiber); fails
 // with a clear message after ~2 s instead of returning a stale frame.
@@ -61,13 +61,15 @@ const overlayListRows = (frame: string) => {
 describe("TUI app (OpenTUI test renderer)", () => {
   it("shows the welcome screen first", async () => {
     const frame = await runApp((app) => app.render);
-    expect(frame).toContain("any key to start");
+    expect(frame).toContain("I N · P R I N C I P I O · E R A T · V E R B V M");
+    expect(frame).toContain("Ioannes I, 1");
+    expect(frame).toContain("type a reference, then Enter");
   });
 
-  it("any key opens the palette", async () => {
+  it("/ opens the palette from the welcome screen", async () => {
     const frame = await runApp((app) =>
       Effect.gen(function* () {
-        yield* app.pressKey("x");
+        yield* app.pressKey("/");
         return yield* frameWith(app, "INDEX");
       }),
     );
@@ -77,8 +79,6 @@ describe("TUI app (OpenTUI test renderer)", () => {
   it("typing 'john 3' + Enter loads the chapter", async () => {
     const frame = await runApp((app) =>
       Effect.gen(function* () {
-        yield* app.pressKey("x");
-        yield* app.settle;
         yield* app.typeText("john 3");
         yield* app.settle;
         yield* app.pressEnter;
@@ -95,8 +95,6 @@ describe("TUI app (OpenTUI test renderer)", () => {
   it("n after a chapter loads the next one (404 → last chapter reached)", async () => {
     const frame = await runApp((app) =>
       Effect.gen(function* () {
-        yield* app.pressKey("x");
-        yield* app.settle;
         yield* app.typeText("john 3");
         yield* app.pressEnter;
         yield* frameWith(app, "Nicodemus");
@@ -111,7 +109,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
   it("follows the terminal width: the page is at most 76 columns and shrinks on resize", async () => {
     const widths = await runApp((app) =>
       Effect.gen(function* () {
-        yield* app.pressKey("x");
+        yield* app.pressKey("/");
         const wide = yield* frameWith(app, "INDEX");
         yield* app.resize(60, 30);
         yield* app.settle;
@@ -127,8 +125,6 @@ describe("TUI app (OpenTUI test renderer)", () => {
   it("t opens the translation picker; filtering and Enter reload the chapter in that translation", async () => {
     const result = await runApp((app) =>
       Effect.gen(function* () {
-        yield* app.pressKey("x");
-        yield* app.settle;
         yield* app.typeText("john 3");
         yield* app.pressEnter;
         yield* frameWith(app, "Nicodemus");
@@ -174,8 +170,6 @@ describe("TUI app (OpenTUI test renderer)", () => {
       Effect.gen(function* () {
         const store = yield* PreferencesStore;
         const app = yield* mountApp();
-        yield* app.pressKey("x");
-        yield* app.settle;
         yield* app.typeText("john 3");
         yield* app.pressEnter;
         yield* frameWith(app, "Nicodemus");
@@ -233,8 +227,6 @@ describe("TUI app (OpenTUI test renderer)", () => {
         return yield* Effect.gen(function* () {
           const store = yield* PreferencesStore;
           const app = yield* mountApp();
-          yield* app.pressKey("x");
-          yield* app.settle;
           yield* app.typeText("john 3");
           yield* app.pressEnter;
           yield* frameWith(app, "Nicodemus");
@@ -291,8 +283,6 @@ describe("TUI app (OpenTUI test renderer)", () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const app = yield* mountApp();
-        yield* app.pressKey("x");
-        yield* app.settle;
         yield* app.typeText("john 3");
         yield* app.pressEnter;
         yield* frameWith(app, "Nicodemus");

@@ -127,7 +127,7 @@ describe("glyphs", () => {
   it("every glyph of both sets is one column wide, except the Tab word", () => {
     for (const set of [GLYPHS.rich, GLYPHS.plain]) {
       for (const [name, glyph] of Object.entries(set)) {
-        if (name === "tab" && glyph === "Tab") continue;
+        if ((name === "tab" && glyph === "Tab") || name === "rain") continue;
         expect(displayWidth(glyph)).toBe(1);
       }
     }

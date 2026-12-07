@@ -1,82 +1,73 @@
-// Why: the welcome screen, a pure view of the theme and the terminal size.
+// Why: the welcome screen (first run, no saved session). It is the grid of
+// chrome/welcome-grid.ts drawn with the theme: the inscription VERBVM, the ✦
+// rule, the incipit of John, the reference prompt, the HUD, and the Greek of
+// John 1:1 falling at the sides in the signal color.
 
-import { BANNER_ACCENT_LINES, BANNER_DIM_LINES, BANNER_WIDTH } from "@/cli/banner";
-import { GENESIS_1_1_TEXT, JOHN_3_16_TEXT, WELCOME_VERSION } from "@/cli/welcome-content";
-import { wordWrap } from "@/tui/reader/reader-text";
-import { displayWidth, fitWidth } from "@/tui/reader/reader-layout";
-import { blankRow, dimText, text, type H, type ScreenSize } from "@/tui/app/view-kit";
+import { BANNER_GOLD_LINES, BANNER_TEXT_LINES } from "@/cli/banner";
+import { WELCOME_VERSION } from "@/cli/welcome-content";
+import { pageWidthFor } from "@/tui/reader/reader-text";
+import type { ReaderState } from "@/tui/reader/reader-reducer";
+import { paletteItemsOf } from "@/tui/reader/reader-reducer";
+import type { CurrentTranslation } from "@/tui/app/session";
+import type { Glyphs } from "@/tui/chrome/chrome";
+import { runsOf, welcomeGrid, type CellStyle } from "@/tui/chrome/welcome-grid";
 import type { Theme } from "@/tui/theme/theme";
+import { plain, type H, type ScreenSize } from "@/tui/app/view-kit";
 
-const TOP_EDGE = " ╱‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾╲╱‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾╲";
-const REF_ROW = "│  ✦ Genesis 1:1                    │  ✦ John 3:16                      │";
-const UNDERLINE = "│   ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾ │ ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾   │";
-const BLANK_INNER = "│                                   │                                   │";
-const BOTTOM_EDGE = " ╲__________________________________╲╱_________________________________╱";
-const SHADOW = "  ╲░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░╲╱░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░╱";
-const RIBBON = [
-  "                                                                  ┃",
-  "                                                                /",
-  "                                                                ▼",
-];
-const WELCOME_HINTS = [
-  "  any key to start  •  ↑↓ verse  •  [ ] page  •  n p chapter  •  / palette  •  q quit",
-  "  any key to start  •  / palette  •  q quit",
-  "  any key to start  •  q quit",
-];
-
-// The open book: two pages of 35 columns between three `│`. A verse is
-// wrapped by words to PAGE_TEXT_WIDTH and padded to the page, so the right
-// border stays in place (defect A3: slices by index cut "that H / e gave").
-const PAGE_TEXT_WIDTH = 32;
-const PAGE_PAD_WIDTH = 33;
-export const BOOK_WIDTH = displayWidth(REF_ROW);
-const BOOK_ROWS = 14; // edges, reference, verses, shadow and ribbon
-
-export function bookVerseRows(left: string, right: string): Array<readonly [string, string]> {
-  const l = wordWrap(left, PAGE_TEXT_WIDTH);
-  const r = wordWrap(right, PAGE_TEXT_WIDTH);
-  return Array.from({ length: Math.max(l.length, r.length) }, (_, i) => [
-    fitWidth(l[i] ?? "", PAGE_PAD_WIDTH),
-    fitWidth(r[i] ?? "", PAGE_PAD_WIDTH),
-  ]);
+interface Look {
+  readonly theme: Theme;
+  readonly glyphs: Glyphs;
 }
 
-const verseRow = (h: H, t: Theme, left: string, right: string) =>
-  text(h).children(
-    h.span.style(t.stone).children("│  "),
-    left,
-    h.span.style(t.stone).children("│  "),
-    right,
-    h.span.style(t.stone).children("│"),
-  );
+// enterHintFor — what Enter does with the query: "open John 3" for a
+// reference, "browse John" for a book, "open" when nothing matches yet.
+export function enterHintFor(state: ReaderState): string {
+  const item = state.kind === "awaiting" ? paletteItemsOf(state)[state.selectedIndex] : undefined;
+  if (item?.kind === "reference") return `open ${item.label}`;
+  if (item?.kind === "book") return `browse ${item.label}`;
+  return "open";
+}
 
-export function welcomeView(h: H, t: Theme, size: ScreenSize) {
-  // The wordmark, its version and the hint take 10 rows; the book is shown
-  // only in a terminal that has room for it.
-  const showBook = size.columns >= BOOK_WIDTH && size.rows >= 10 + BOOK_ROWS;
-  const hint = WELCOME_HINTS.find((line) => displayWidth(line) <= size.columns) ?? "";
-  return h.box.style({ flexDirection: "column" }).children(
-    ...BANNER_DIM_LINES.map((dimLine, i) =>
-      text(h).children(
-        h.span.style(t.dim).children(dimLine),
-        h.span.style(t.gold).children(BANNER_ACCENT_LINES[i] ?? ""),
+const styleOf = (t: Theme, style: CellStyle) => {
+  switch (style) {
+    case "text":
+      return plain;
+    case "rain0":
+      return t.rain[0];
+    case "rain1":
+      return t.rain[1];
+    case "rain2":
+      return t.rain[2];
+    default:
+      return t[style];
+  }
+};
+
+export function welcomeView(
+  h: H,
+  look: Look,
+  size: ScreenSize,
+  state: ReaderState,
+  translation: CurrentTranslation,
+  tick: number,
+) {
+  const width = pageWidthFor(size.columns);
+  const grid = welcomeGrid({
+    width,
+    rows: size.rows,
+    wordmark: { text: BANNER_TEXT_LINES, gold: BANNER_GOLD_LINES },
+    version: WELCOME_VERSION,
+    query: state.kind === "awaiting" ? state.query : "",
+    enterHint: enterHintFor(state),
+    translationCode: translation.id,
+    glyphs: look.glyphs,
+    tick,
+  });
+  return h.box.style({ flexDirection: "column", alignItems: "center", flexGrow: 1 }).children(
+    h.box.style({ flexDirection: "column", width }).children(
+      ...grid.map((row) =>
+        h.text.style(plain).children(...runsOf(row).map((run) => h.span.style(styleOf(look.theme, run.style)).children(run.text))),
       ),
     ),
-    dimText(h, t, WELCOME_VERSION.padStart(BANNER_WIDTH)),
-    blankRow(h),
-    ...(showBook
-      ? [
-          h.text.style(t.stone).children(TOP_EDGE),
-          h.text.style(t.stone).children(REF_ROW),
-          h.text.style(t.stone).children(UNDERLINE),
-          ...bookVerseRows(GENESIS_1_1_TEXT, JOHN_3_16_TEXT).map(([l, r]) => verseRow(h, t, l, r)),
-          h.text.style(t.stone).children(BLANK_INNER),
-          h.text.style(t.stone).children(BOTTOM_EDGE),
-          h.text.style(t.stone).children(SHADOW),
-          ...RIBBON.map((line) => h.text.style(t.stone).children(line)),
-          blankRow(h),
-        ]
-      : []),
-    dimText(h, t, hint),
   );
 }

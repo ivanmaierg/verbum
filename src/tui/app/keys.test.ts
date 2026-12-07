@@ -39,10 +39,41 @@ const action = (type: ReaderAction["type"]): AppMessage =>
   AppMessage.DispatchedReaderAction({ action: { type } as ReaderAction });
 
 describe("messageForKey", () => {
-  it("welcome: any key opens the reader, q quits", () => {
-    expect(messageForKey("welcome", awaitingBook, "x")).toEqual({ _tag: "PressedKeyOnWelcome" });
-    expect(messageForKey("welcome", awaitingBook, "return")).toEqual({ _tag: "PressedKeyOnWelcome" });
-    expect(messageForKey("welcome", awaitingBook, "q")).toEqual({ _tag: "RequestedQuit" });
+  describe("welcome: the keys type the reference", () => {
+    const typedJohn: ReaderState = { ...(initialReaderState as Extract<ReaderState, { kind: "awaiting" }>), query: "john" };
+    const queryTyped = (query: string) => AppMessage.DispatchedReaderAction({ action: { type: "QueryTyped", query } });
+
+    it("a printable key adds its character to the reference", () => {
+      expect(messageForKey("welcome", awaitingBook, "j", { sequence: "j" })).toEqual(queryTyped("j"));
+      expect(messageForKey("welcome", typedJohn, "space", { sequence: " " })).toEqual(queryTyped("john "));
+      expect(messageForKey("welcome", typedJohn, "3", { sequence: "3" })).toEqual(queryTyped("john3"));
+      expect(messageForKey("welcome", typedJohn, ":", { sequence: ":" })).toEqual(queryTyped("john:"));
+    });
+
+    it("Backspace removes the last character; on an empty prompt it leaves it empty", () => {
+      expect(messageForKey("welcome", typedJohn, "backspace", { sequence: "\u007f" })).toEqual(queryTyped("joh"));
+      expect(messageForKey("welcome", awaitingBook, "backspace", { sequence: "\u007f" })).toEqual(queryTyped(""));
+    });
+
+    it("Enter opens what was typed; on an empty prompt it does nothing", () => {
+      expect(messageForKey("welcome", typedJohn, "return", { sequence: "\r" })).toEqual(action("QuerySubmitted"));
+      expect(messageForKey("welcome", awaitingBook, "return", { sequence: "\r" })).toBeUndefined();
+    });
+
+    it("/, Tab and the arrows open the palette", () => {
+      for (const key of ["/", "tab", "up", "down"]) {
+        expect(messageForKey("welcome", typedJohn, key, { sequence: key === "/" ? "/" : "\u001b[A" })).toEqual({
+          _tag: "OpenedPaletteFromWelcome",
+        });
+      }
+    });
+
+    it("q quits; a key with Ctrl or Meta, or a key that prints nothing, is not ours", () => {
+      expect(messageForKey("welcome", awaitingBook, "q", { sequence: "q" })).toEqual({ _tag: "RequestedQuit" });
+      expect(messageForKey("welcome", typedJohn, "c", { ctrl: true, sequence: "\u0003" })).toBeUndefined();
+      expect(messageForKey("welcome", typedJohn, "escape", { sequence: "\u001b" })).toBeUndefined();
+      expect(messageForKey("welcome", typedJohn, "f5", { sequence: "\u001b[15~" })).toBeUndefined();
+    });
   });
 
   it("q (or Q) quits in every reader state, the palette included", () => {

@@ -48,6 +48,15 @@ export function widthMethodOverride(env: Record<string, string | undefined>): st
   return !forced && multiplexer ? "OPENTUI_FORCE_WCWIDTH" : undefined;
 }
 
+// motionFor — whether anything may move (the rain of the welcome screen, the
+// loading animation). VERBUM_NO_MOTION with any value but "" or "0" turns
+// motion off, and so does a terminal that is not interactive.
+export function motionFor(env: Record<string, string | undefined>, isTTY: boolean | undefined): boolean {
+  const off = env.VERBUM_NO_MOTION;
+  if (off !== undefined && off !== "" && off !== "0") return false;
+  return isTTY === true;
+}
+
 // How long the first frame waits for the terminal to report its theme mode.
 // A terminal that answers its start-up queries without one does not wait.
 export const THEME_MODE_WAIT_MS = 200;
@@ -117,6 +126,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
         theme,
         colors,
         glyphs: glyphModeFor(process.env),
+        motion: motionFor(process.env, process.stdout.isTTY),
       },
       renderer.root,
     ).pipe(Effect.provide(OpenTuiHost.layerFromRenderer(renderer)));

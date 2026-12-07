@@ -1,26 +1,21 @@
 import { describe, it, expect } from "bun:test";
-import { bookVerseRows } from "@/tui/app/view";
-import { displayWidth } from "@/tui/reader/reader-layout";
-import { GENESIS_1_1_TEXT, JOHN_3_16_TEXT } from "@/cli/welcome-content";
+import { enterHintFor } from "@/tui/app/view";
+import { initialReaderState, readerReducer } from "@/tui/reader/reader-reducer";
 
-describe("bookVerseRows (the welcome screen's open book)", () => {
-  const rows = bookVerseRows(GENESIS_1_1_TEXT, JOHN_3_16_TEXT);
+const typed = (query: string) => readerReducer(initialReaderState, { type: "QueryTyped", query });
 
-  // Defect A3: the text was sliced every 33 characters ("that H" / "e gave").
-  it("wraps by words: no word is cut", () => {
-    const right = rows.map(([, r]) => r.trim()).filter((r) => r !== "");
-    expect(right.join(" ")).toBe(JOHN_3_16_TEXT);
-    expect(right[0]).toBe("For God so loved the world that");
-    const left = rows.map(([l]) => l.trim()).filter((l) => l !== "");
-    expect(left.join(" ")).toBe(GENESIS_1_1_TEXT);
+describe("enterHintFor (what Enter does on the welcome screen)", () => {
+  it("names the reference it opens", () => {
+    expect(enterHintFor(typed("john 3"))).toBe("open John 3");
+    expect(enterHintFor(typed("john 3:16"))).toBe("open John 3:16");
   });
 
-  // Defect A3: rows with text were wider than the book, so the right border
-  // was shifted.
-  it("pads every page to the same width, so the border stays in place", () => {
-    for (const [l, r] of rows) {
-      expect(displayWidth(l)).toBe(33);
-      expect(displayWidth(r)).toBe(33);
-    }
+  it("names the book whose chapters it lists", () => {
+    expect(enterHintFor(typed("john"))).toBe("browse John");
+  });
+
+  it("is only the verb when nothing matches yet", () => {
+    expect(enterHintFor(typed(""))).toBe("open");
+    expect(enterHintFor(typed("zzzz"))).toBe("open");
   });
 });
