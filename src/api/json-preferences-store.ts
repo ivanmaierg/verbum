@@ -9,6 +9,7 @@ import { Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
 import { FileSystem, Path } from "effect";
 import { TranslationIdSchema } from "@/domain/schemas";
 import { PreferencesError } from "@/domain/errors";
+import { inertText } from "@/domain/inert-text";
 import {
   PreferencesStore,
   Session,
@@ -40,7 +41,15 @@ const toRawFile = (json: unknown): RawFile =>
 const decodeSession = Schema.decodeUnknownOption(Session);
 const isTranslationId = Schema.is(TranslationIdSchema);
 
-const sessionOf = (file: RawFile): Session | undefined => Option.getOrUndefined(decodeSession(file.session));
+// The translation name is shown on screen: it is made inert (no control
+// codes), because the file can be edited by anything.
+const sessionOf = (file: RawFile): Session | undefined =>
+  Option.getOrUndefined(
+    Option.map(decodeSession(file.session), (session) => ({
+      ...session,
+      translationName: inertText(session.translationName),
+    })),
+  );
 
 // Favorite ids are non-empty strings; any other entry is dropped (R3-004).
 const favoritesOf = (file: RawFile): ReadonlyArray<string> =>
