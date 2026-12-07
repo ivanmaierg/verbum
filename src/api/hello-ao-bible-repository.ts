@@ -10,6 +10,7 @@ import { ChapterNotFound, NetworkError, SchemaMismatch, RepoError } from "@/doma
 import type { Chapter, TextSpan, Verse } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
 import { makeTranslationId, type Translation, type TranslationId } from "@/domain/translations";
+import { inertText } from "@/domain/inert-text";
 import {
   RawBooksResponseSchema,
   RawChapterResponseSchema,
@@ -30,9 +31,15 @@ const isTextItem = Schema.is(RawVerseTextItemSchema);
 // and any shape verbum does not know.
 // The segments marked wordsOfJesus become spans of the joined text; two
 // marked segments with nothing unmarked between them are one span.
+// Every segment is made inert first (no control codes), so the spans count
+// the characters of the text the app shows.
 function toVerse(number: number, items: RawVerse["content"]): Verse {
   const segments = items.flatMap((x) =>
-    typeof x === "string" ? [{ text: x, jesus: false }] : isTextItem(x) ? [{ text: x.text, jesus: x.wordsOfJesus === true }] : [],
+    typeof x === "string"
+      ? [{ text: inertText(x), jesus: false }]
+      : isTextItem(x)
+        ? [{ text: inertText(x.text), jesus: x.wordsOfJesus === true }]
+        : [],
   );
   const joined = segments.map((s) => s.text).join(" ");
   const text = joined.trim();
@@ -78,7 +85,7 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
         Effect.mapError((e) => NetworkError.make({ message: e.message })),
       );
       const parsed = yield* decodeChapter(json).pipe(
-        Effect.mapError((e) => SchemaMismatch.make({ details: e.message })),
+        Effect.mapError((e) => SchemaMismatch.make({ details: inertText(e.message) })),
       );
 
       // A verse item without a number or without a content list fails
@@ -108,13 +115,13 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
         Effect.mapError((e) => NetworkError.make({ message: e.message })),
       );
       const parsed = yield* decodeTranslations(json).pipe(
-        Effect.mapError((e) => SchemaMismatch.make({ details: e.message })),
+        Effect.mapError((e) => SchemaMismatch.make({ details: inertText(e.message) })),
       );
       const translations: Translation[] = parsed.translations.map((raw) => ({
         id: makeTranslationId(raw.id),
-        name: raw.name,
-        language: raw.language,
-        languageEnglishName: raw.languageEnglishName ?? raw.englishName,
+        name: inertText(raw.name),
+        language: inertText(raw.language),
+        languageEnglishName: inertText(raw.languageEnglishName ?? raw.englishName),
         textDirection: raw.textDirection ?? "ltr",
       }));
       return translations.sort(
@@ -136,10 +143,10 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
         Effect.mapError((e) => NetworkError.make({ message: e.message })),
       );
       const parsed = yield* decodeBooks(json).pipe(
-        Effect.mapError((e) => SchemaMismatch.make({ details: e.message })),
+        Effect.mapError((e) => SchemaMismatch.make({ details: inertText(e.message) })),
       );
       return parsed.books.map((b) => ({
-        id: b.id,
+        id: inertText(b.id),
         firstChapter: b.firstChapterNumber,
         lastChapter: b.lastChapterNumber,
       }));

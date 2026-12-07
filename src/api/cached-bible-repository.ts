@@ -10,6 +10,7 @@ import { CacheError } from "@/domain/errors";
 import type { Chapter } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
 import { makeTranslationId, type TranslationId } from "@/domain/translations";
+import { isInertText } from "@/domain/inert-text";
 
 // Bump CACHE_VERSION when the adapter's parsing changes what a Chapter holds:
 // entries written by older versions are then ignored and fetched again.
@@ -47,14 +48,25 @@ const CachedTranslations = Schema.Struct({
   ),
 });
 
+// An entry that holds a control code is not served (it reads as a miss and
+// is fetched again): the adapter never writes one, so the file was written
+// by an older verbum or changed by something else. Text with a control code
+// must not reach the terminal.
+const inertOrMiss = <A>(value: A, texts: (value: A) => ReadonlyArray<string>): Effect.Effect<A | undefined> =>
+  Effect.succeed(texts(value).every(isInertText) ? value : undefined);
+
 const decodeCachedTranslations = (raw: string) =>
   Effect.try(() => JSON.parse(raw) as unknown).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(CachedTranslations)),
+    Effect.flatMap((list) =>
+      inertOrMiss(list, (l) => l.translations.flatMap((t) => [t.id, t.name, t.language, t.languageEnglishName])),
+    ),
   );
 
 const decodeCached = (raw: string) =>
   Effect.try(() => JSON.parse(raw) as unknown).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(CachedChapter)),
+    Effect.flatMap((chapter) => inertOrMiss(chapter, (c) => c.verses.map((v) => v.text))),
   );
 
 export const makeCachedBibleRepository = (inner: BibleRepositoryShape) =>
