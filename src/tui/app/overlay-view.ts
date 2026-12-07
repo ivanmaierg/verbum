@@ -23,6 +23,7 @@ import {
   type AediculaBox,
 } from "@/tui/chrome/aedicula";
 import type { Glyphs } from "@/tui/chrome/chrome";
+import { keysViewRows, maxKeysScroll } from "@/tui/app/keymap";
 import type { Theme, TokenStyle } from "@/tui/theme/theme";
 import { TEXT, opaque, plain, text, type H, type ScreenSize } from "@/tui/app/view-kit";
 
@@ -345,3 +346,45 @@ export const translationsOverlay = (
     footer,
   );
 };
+
+// ─── CLAVES: the keys ─────────────────────────────────────────────────────────
+
+// The columns of a key's label; the description follows.
+const KEY_LABEL_WIDTH = 14;
+
+// keysCapacity — the rows of the list that fit in the frame on a terminal of
+// this size.
+export function keysCapacity(columns: number, rows: number): number {
+  return Math.max(1, aediculaBox(columns, rows).maxHeight - FRAME_ROWS);
+}
+
+// The keys view lists the keymap (keymap.ts): every key that works, grouped
+// by where it works. The key is the signal color, its description the text
+// color, the group names dim. When the list is taller than the frame, ↑ ↓
+// scroll it, and the footer says which rows are on screen.
+export const keysOverlay = (h: H, look: Look, size: ScreenSize, scroll: number) => {
+  const t = look.theme;
+  const box = aediculaBox(size.columns, size.rows);
+  const rows = keysViewRows();
+  const capacity = keysCapacity(size.columns, size.rows);
+  const first = Math.min(Math.max(0, scroll), maxKeysScroll(capacity));
+  const shown = rows.slice(first, first + capacity);
+  const body = shown.map((row) =>
+    row.kind === "blank"
+      ? frameRow(h, t, box, [])
+      : row.kind === "header"
+        ? frameRow(h, t, box, [[t.dim, `  ${row.title}`]])
+        : frameRow(h, t, box, [
+            [plain, "    "],
+            [t.signal, fitWidth(row.label, KEY_LABEL_WIDTH)],
+            [plain, fitWidth(row.description, Math.max(0, box.inner - 4 - KEY_LABEL_WIDTH - 2))],
+          ]),
+  );
+  const scrolls = rows.length > capacity;
+  const footer: Segment[] = [
+    ...footerSegments(t, [...(scrolls ? ([["↑↓", "scroll"]] as const) : []), ["esc", "close"]]),
+    ...(scrolls ? ([[t.dim, `   rows ${first + 1}-${first + shown.length} of ${rows.length}`]] as Segment[]) : []),
+  ];
+  return aedicula(h, look, box, "CLAVES", body, footer);
+};
+

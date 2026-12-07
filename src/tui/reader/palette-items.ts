@@ -3,15 +3,14 @@
 // the reducer and the view compute the same rows and the selection is one
 // index into them.
 //
-// Only what the app can serve today is listed. "Show keybindings" from the
-// sketch is not: there is no keybindings view yet.
+// Only what the app can serve is listed.
 
 import type { BookSuggestion } from "@/domain/book-suggestions";
 import { displayNameFor } from "@/domain/book-suggestions";
 import { chaptersForBook } from "@/domain/book-chapters";
 import { parseReference } from "@/domain/reference";
 
-export type PaletteCommandId = "switch-translation" | "red-letter" | "quit";
+export type PaletteCommandId = "switch-translation" | "red-letter" | "keys" | "quit";
 
 export type PaletteItem =
   // A reference to open. `query` is the text that parseReference accepts.
@@ -24,6 +23,8 @@ const COMMANDS: ReadonlyArray<{ id: PaletteCommandId; label: string }> = [
   { id: "switch-translation", label: "Switch translation" },
   // Turns the red letter option on or off (the app keeps the option).
   { id: "red-letter", label: "Red letter" },
+  // Opens the keys view (CLAVES).
+  { id: "keys", label: "Show keybindings" },
   { id: "quit", label: "Quit" },
 ];
 

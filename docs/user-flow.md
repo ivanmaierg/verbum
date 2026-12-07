@@ -21,6 +21,7 @@ The rest of this doc describes the target flow. Parts of it are not built yet. T
 | Reading | A reference was opened, or `verbum` with a saved session | The frieze (Latin book name, Roman chapter, genre, translation), the verses, the HUD (position, translation code, cache tier, key hints). |
 | `INDEX` (the palette) | `/` | An overlay over the dimmed page. Sections: References, Books, Commands. |
 | `TRANSLATIONES` (the translation picker) | `t`, or the palette's `Switch translation` | An overlay with a filter. Favorites first, then the translation being read. |
+| `CLAVES` (the keys view) | `?` where there is no text input (reading, the verse grid), or the palette's `Show keybindings` | An overlay that lists every key, grouped by where it works. It is built from the keymap that handles the keys (`src/tui/app/keymap.ts`), so it cannot list a key that does not work. |
 
 **Keys**
 
@@ -35,6 +36,8 @@ The rest of this doc describes the target flow. Parts of it are not built yet. T
 | Reading | `t` | Open the translation picker |
 | Reading | `r` | Turn the red letter option on or off |
 | Reading | `/` | Open the palette |
+| Reading, verse grid | `?` | Show the keys view (`CLAVES`) |
+| Keys view | `↑` `↓`, `Esc` | Scroll, close and return to the view behind |
 | Palette | `↑` `↓` | Move through the rows of every section |
 | Palette | `Tab` | Complete the selected row (a book opens its chapter grid; a reference becomes the query) |
 | Palette | `Enter` | Open the selected row |
@@ -45,7 +48,7 @@ The rest of this doc describes the target flow. Parts of it are not built yet. T
 | Translation picker | `Enter`, `Esc` | Switch, close |
 | Everywhere but the picker's filter | `q` | Quit |
 
-**Not built yet:** the Book List and Chapter List views, `Ctrl+K` and `:` for the palette (the key is `/`), `j` `k`, next and previous book (`N` `P`), mouse input, the palette's "Show keybindings" command, routing `verbum <book>` to the TUI, shell completion as described below, and a first-run translation picker (the first run starts in BSB).
+**Not built yet:** the Book List and Chapter List views, `Ctrl+K` and `:` for the palette (the key is `/`), `j` `k`, next and previous book (`N` `P`), mouse input, routing `verbum <book>` to the TUI, shell completion as described below, and a first-run translation picker (the first run starts in BSB).
 
 **Loading and errors**
 
@@ -133,7 +136,7 @@ Five views in v1, each with a single responsibility:
 
 ## Command palette (Ctrl+K) — the spine of the TUI
 
-> **Built today:** the key is `/`. The overlay is titled `INDEX`. It has three sections: References, Books and Commands (`Switch translation`, `Red letter`, `Quit`). The examples below with `niv`, `help` and `quit` describe the target, not today's palette.
+> **Built today:** the key is `/`. The overlay is titled `INDEX`. It has three sections: References, Books and Commands (`Switch translation`, `Red letter`, `Show keybindings`, `Quit`). The examples below with `niv`, `help` and `quit` describe the target, not today's palette.
 
 Pressing `Ctrl+K` (or `:`) anywhere opens an overlay with a fuzzy-filtered input. The palette dispatches **both references and commands**:
 

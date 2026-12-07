@@ -20,6 +20,11 @@ export const AppMessage = UiSchema.TaggedEnum({
   SettledChapterFetch: { translationId: Schema.String, action: ReaderActionSchema },
   // The red letter option was turned on or off (the `r` key).
   ToggledRedLetter: {},
+  // The keys view (CLAVES) was opened ("?", or the palette's command),
+  // closed (Escape), or scrolled by a number of rows.
+  OpenedKeys: {},
+  ClosedKeys: {},
+  ScrolledKeys: { by: Schema.Number },
   // The load clock advanced one frame (the loading animation).
   TickedLoad: {},
   // The rain of the welcome screen advanced one frame.

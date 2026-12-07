@@ -23,7 +23,7 @@ import {
 } from "@/tui/chrome/loading";
 import { dimmedTheme, type Theme, type TokenStyle } from "@/tui/theme/theme";
 import { blankRow, plain, text, type H, type ScreenSize } from "@/tui/app/view-kit";
-import { paletteOverlay, translationsOverlay, versePickerOverlay } from "@/tui/app/overlay-view";
+import { keysOverlay, paletteOverlay, translationsOverlay, versePickerOverlay } from "@/tui/app/overlay-view";
 
 // What the reader view draws with: the theme's colors and the glyph set.
 export interface Look {
@@ -335,8 +335,12 @@ export function readerView(
   live: Live,
   // The red letter option: the words of Jesus in the rubric color.
   redLetter = false,
+  // The keys view (CLAVES) is open at this scroll position. It is over
+  // every other overlay, which is then not drawn (its text input would
+  // take the keys).
+  keysScroll: number | null = null,
 ) {
-  const overlay = overlayFor(h, look, size, state);
+  const overlay = keysScroll === null ? overlayFor(h, look, size, state) : keysOverlay(h, look, size, keysScroll);
   const behind = overlay.length > 0;
   // The page under the palette is the view it opened over, if there is one;
   // under a picker it is the chapter itself, without its picker.

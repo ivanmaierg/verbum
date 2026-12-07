@@ -59,7 +59,7 @@ Every text color is 4.2:1 or better on the backgrounds tested (`#1e1e1e` and `#1
 
 ### Latin only in titles
 
-The frieze shows the book's Latin name, the chapter as a Roman numeral and the genre. The overlays have Latin titles (`INDEX`, `TRANSLATIONES`). The wordmark is the inscription `VERBVM`.
+The frieze shows the book's Latin name, the chapter as a Roman numeral and the genre. The overlays have Latin titles (`INDEX`, `TRANSLATIONES`, `CLAVES`). The wordmark is the inscription `VERBVM`.
 
 Everything a person scans or types stays in English, with Arabic numerals: section names, rows, key hints, the position (`JHN·03·016`), messages. The UI language is English.
 
