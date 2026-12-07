@@ -9,7 +9,7 @@ import { BibleRepository } from "@/application/ports/bible-repository";
 import { ChapterNotFound, NetworkError, SchemaMismatch, RepoError } from "@/domain/errors";
 import type { Chapter, TextSpan, Verse } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
-import { makeTranslationId, type Translation, type TranslationId } from "@/domain/translations";
+import { isTranslationId, makeTranslationId, type Translation, type TranslationId } from "@/domain/translations";
 import { inertText } from "@/domain/inert-text";
 import {
   RawBooksResponseSchema,
@@ -152,7 +152,24 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
       }));
     });
 
-  return { getChapter, getTranslations, getBooks };
+  // The guards. A translation id and a chapter number become part of the
+  // request URL: a value of another shape fails here, before any request.
+  // The API's own list is filtered the same way, so the picker never offers
+  // an id the adapter would refuse.
+  const unknownTranslation = (id: TranslationId) => Effect.fail(RepoError.cases.TranslationNotFound.make({ id }));
+  const isChapterNumber = (chapter: number) => Number.isSafeInteger(chapter) && chapter >= 1;
+
+  return {
+    getChapter: (translationId: TranslationId, book: BookId, chapter: number) =>
+      !isTranslationId(translationId)
+        ? unknownTranslation(translationId)
+        : !isChapterNumber(chapter)
+          ? Effect.fail(ChapterNotFound.make({ chapter }))
+          : getChapter(translationId, book, chapter),
+    getTranslations: () => Effect.map(getTranslations(), (list) => list.filter((t) => isTranslationId(t.id))),
+    getBooks: (translationId: TranslationId) =>
+      isTranslationId(translationId) ? getBooks(translationId) : unknownTranslation(translationId),
+  };
 });
 
 export const HelloAoBibleRepositoryLayer = Layer.effect(BibleRepository, makeHelloAoBibleRepository);

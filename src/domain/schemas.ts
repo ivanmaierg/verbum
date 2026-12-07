@@ -5,7 +5,7 @@
 import { Schema } from "effect";
 import type { BookId } from "@/domain/book-id";
 import type { Reference } from "@/domain/reference";
-import type { Translation, TranslationId } from "@/domain/translations";
+import { isTranslationId, type Translation, type TranslationId } from "@/domain/translations";
 import type { BookSuggestion } from "@/domain/book-suggestions";
 
 // BookId is a branded string built only by makeBookId (R6); the Schema
@@ -21,8 +21,9 @@ export const ReferenceSchema: Schema.Codec<Reference> = Schema.Struct({
 });
 
 // TranslationId is a branded string built only by makeTranslationId (R6).
+// The Schema checks the shape (isTranslationId) and keeps the brand.
 export const TranslationIdSchema = Schema.declare(
-  (u): u is TranslationId => typeof u === "string" && u.length > 0,
+  (u): u is TranslationId => typeof u === "string" && isTranslationId(u),
 );
 
 export const TranslationSchema: Schema.Codec<Translation> = Schema.Struct({
