@@ -24,4 +24,4 @@ This directory holds the design and decision history for `verbum`.
 
 ## How a change is tracked
 
-verbum uses ODD (Organic Driven Development). See [How a change is tracked](house-rules.md#how-a-change-is-tracked) in the house rules.
+See [How a change is tracked](house-rules.md#how-a-change-is-tracked) in the house rules, and [CONTRIBUTING.md](../CONTRIBUTING.md) for the setup and the git hooks.
