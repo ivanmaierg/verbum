@@ -494,7 +494,7 @@ const renderer = await createCliRenderer({ exitOnCtrlC: false });
 
 **Drop:** file-banner comments, section dividers (`// --- API ---`), rule-citation footnotes (`// per ADR 0010`), restatements of the line below, and TODO comments without a tracked issue.
 
-This rule applies to source files. ADRs, house-rules, and openspec markdown are documentation — they are not bound by it.
+This rule applies to source files. ADRs, house rules and the other markdown docs are documentation — they are not bound by it.
 
 ---
 
@@ -513,6 +513,18 @@ In code review, comments cite a rule by number:
 > "Rule 6 — `as BookId` outside `makeBookId` is a portability risk. Use the factory."
 
 If a rule blocks legitimate work, raise it — rules can be revisited (see [ADR 0010](decisions/0010-typescript-native-architecture.md) for the current governing decision). But the default is **enforce, not bend**.
+
+## How a change is tracked
+
+verbum uses ODD (Organic Driven Development, the Gentle AI workflow). It is the only workflow.
+
+- A small change has no document. The request and the diff are the record.
+- A large change has one feature document: `odd/tasks/<feature-name>.md`. It holds the numbered specs, the tasks and a log. The file stays local (it is not committed). Engram keeps a copy under the topic `odd/<feature-name>/tasks`.
+- A test comes before the code when a test can run (`bun test`). `bun run typecheck` must pass.
+- A change ships as a PR with Conventional Commits.
+- A decision that outlives the change goes into an ADR in [decisions/](decisions/) or into the doc that owns the subject.
+
+OpenSpec was removed in December 2026. Git history keeps its files.
 
 ## What this is *not*
 
