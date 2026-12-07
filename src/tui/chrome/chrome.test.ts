@@ -58,6 +58,16 @@ describe("friezeLayout (left title, centred genre, right translation)", () => {
     expect(f.right).toBe("Berean Standard Bible ");
   });
 
+  it("keeps the centre when asked (the loading animation), and cuts the translation name for it", () => {
+    const hands = "─☞" + " ".repeat(22) + "☜─";
+    const f = friezeLayout("IOANNES · III", hands, "Berean Standard Bible", 60, "centre");
+    expect(widthOf(f)).toBe(60);
+    expect(f.center).toBe(hands);
+    expect(f.right.trimEnd().endsWith("…")).toBe(true);
+    // At the mock's width nothing is cut.
+    expect(friezeLayout("IOANNES · III", hands, "Berean Standard Bible", 76, "centre").right).toBe("Berean Standard Bible ");
+  });
+
   it("never exceeds the width, even when nothing fits", () => {
     const f = friezeLayout("II AD THESSALONICENSES · III", "E P I S T V L A E", "Berean Standard Bible", 24);
     expect(widthOf(f)).toBe(24);
@@ -107,6 +117,18 @@ describe("hudLayout (the status line)", () => {
     const h = hudLayout({ leftWidth: 40, hints, width: 60 });
     expect(displayWidth(h.gap)).toBeGreaterThanOrEqual(2);
     expect(40 + displayWidth(h.gap) + displayWidth(h.hints) + 1).toBe(60);
+  });
+});
+
+describe("hudLayout with a hint that is too long", () => {
+  it("cuts the last hint when there is room to read it", () => {
+    const h = hudLayout({ leftWidth: 33, hints: ["loading King James Version + Apocrypha"], width: 60 });
+    expect(h.hints).toBe("loading King James Vers…");
+    expect(33 + displayWidth(h.gap) + displayWidth(h.hints) + 1).toBe(60);
+  });
+
+  it("drops it when there is no room", () => {
+    expect(hudLayout({ leftWidth: 52, hints: ["loading King James Version"], width: 60 }).hints).toBe("");
   });
 });
 
