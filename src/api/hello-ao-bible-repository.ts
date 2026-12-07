@@ -2,9 +2,11 @@
 // It needs an HttpClient (FetchHttpClient in the app, a stub fetch in tests),
 // decodes the body with Schema at the boundary, and maps every failure to a
 // RepoError, so the error channel of the port stays closed — R4, R12, ADR 0011.
+// Every request goes through the API client (api-client.ts), which holds the
+// rules of a request: base URL, User-Agent, time limit, size limit.
 
-import { Effect, Layer, Schema } from "effect";
-import { HttpClient } from "effect/http";
+import { Config, Effect, Layer, Option, Schema } from "effect";
+import { API_BASE_URL_VARIABLE, makeApiClient, type ApiClientOptions } from "@/api/api-client";
 import { BibleRepository } from "@/application/ports/bible-repository";
 import { ChapterNotFound, NetworkError, SchemaMismatch, RepoError } from "@/domain/errors";
 import type { Chapter, TextSpan, Verse } from "@/domain/passage";
@@ -19,8 +21,6 @@ import {
   RawVerseTextItemSchema,
   type RawVerse,
 } from "@/api/schemas";
-
-const BASE_URL = "https://bible.helloao.org/api";
 
 const isTextItem = Schema.is(RawVerseTextItemSchema);
 
@@ -67,24 +67,19 @@ const decodeChapter = Schema.decodeUnknownEffect(RawChapterResponseSchema);
 const decodeTranslations = Schema.decodeUnknownEffect(RawTranslationsResponseSchema);
 const decodeBooks = Schema.decodeUnknownEffect(RawBooksResponseSchema);
 
-export const makeHelloAoBibleRepository = Effect.gen(function* () {
-  const client = yield* HttpClient.HttpClient;
+export const makeHelloAoBibleRepositoryWith = (options: ApiClientOptions = {}) => Effect.gen(function* () {
+  const api = yield* makeApiClient(options);
 
   const getChapter = (translationId: TranslationId, book: BookId, chapter: number) =>
     Effect.gen(function* () {
-      const res = yield* client
-        .get(`${BASE_URL}/${translationId}/${book}/${chapter}.json`)
-        .pipe(Effect.mapError((e) => NetworkError.make({ message: e.message })));
+      const res = yield* api.get(`/${translationId}/${book}/${chapter}.json`);
 
       if (res.status === 404) return yield* Effect.fail(ChapterNotFound.make({ chapter }));
       if (res.status < 200 || res.status >= 300) {
         return yield* Effect.fail(NetworkError.make({ message: `HTTP ${res.status}` }));
       }
 
-      const json = yield* res.json.pipe(
-        Effect.mapError((e) => NetworkError.make({ message: e.message })),
-      );
-      const parsed = yield* decodeChapter(json).pipe(
+      const parsed = yield* decodeChapter(res.json).pipe(
         Effect.mapError((e) => SchemaMismatch.make({ details: inertText(e.message) })),
       );
 
@@ -105,16 +100,11 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
   // translation's own English name.
   const getTranslations = () =>
     Effect.gen(function* () {
-      const res = yield* client
-        .get(`${BASE_URL}/available_translations.json`)
-        .pipe(Effect.mapError((e) => NetworkError.make({ message: e.message })));
+      const res = yield* api.get("/available_translations.json");
       if (res.status < 200 || res.status >= 300) {
         return yield* Effect.fail(NetworkError.make({ message: `HTTP ${res.status}` }));
       }
-      const json = yield* res.json.pipe(
-        Effect.mapError((e) => NetworkError.make({ message: e.message })),
-      );
-      const parsed = yield* decodeTranslations(json).pipe(
+      const parsed = yield* decodeTranslations(res.json).pipe(
         Effect.mapError((e) => SchemaMismatch.make({ details: inertText(e.message) })),
       );
       const translations: Translation[] = parsed.translations.map((raw) => ({
@@ -132,17 +122,12 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
 
   const getBooks = (translationId: TranslationId) =>
     Effect.gen(function* () {
-      const res = yield* client
-        .get(`${BASE_URL}/${translationId}/books.json`)
-        .pipe(Effect.mapError((e) => NetworkError.make({ message: e.message })));
+      const res = yield* api.get(`/${translationId}/books.json`);
       if (res.status === 404) return yield* Effect.fail(RepoError.cases.TranslationNotFound.make({ id: translationId }));
       if (res.status < 200 || res.status >= 300) {
         return yield* Effect.fail(NetworkError.make({ message: `HTTP ${res.status}` }));
       }
-      const json = yield* res.json.pipe(
-        Effect.mapError((e) => NetworkError.make({ message: e.message })),
-      );
-      const parsed = yield* decodeBooks(json).pipe(
+      const parsed = yield* decodeBooks(res.json).pipe(
         Effect.mapError((e) => SchemaMismatch.make({ details: inertText(e.message) })),
       );
       return parsed.books.map((b) => ({
@@ -171,5 +156,12 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
       isTranslationId(translationId) ? getBooks(translationId) : unknownTranslation(translationId),
   };
 });
+
+// The adapter of the app: the base URL is the default API, or the value of
+// VERBUM_API_BASE_URL (an https URL) when the variable is set.
+export const makeHelloAoBibleRepository = Config.option(Config.String(API_BASE_URL_VARIABLE)).pipe(
+  Effect.orElseSucceed(() => Option.none<string>()),
+  Effect.flatMap((setting) => makeHelloAoBibleRepositoryWith({ baseUrlSetting: Option.getOrUndefined(setting) })),
+);
 
 export const HelloAoBibleRepositoryLayer = Layer.effect(BibleRepository, makeHelloAoBibleRepository);
