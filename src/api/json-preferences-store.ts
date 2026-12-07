@@ -123,7 +123,9 @@ export const makeJsonPreferencesStore = (directory: string) =>
 
     const writeAtomically = (prefs: RawFile) =>
       Effect.gen(function* () {
-        yield* fs.makeDirectory(directory, { recursive: true });
+        // Private by default: the folder and the file hold what a person
+        // reads. An existing folder or file keeps its mode.
+        yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
         const existing = Option.getOrUndefined(yield* existingTarget);
         const target = existing?.target ?? file;
         const temporary = path.join(
@@ -131,7 +133,7 @@ export const makeJsonPreferencesStore = (directory: string) =>
           `${path.basename(target)}.${process.pid}.${crypto.randomUUID()}.tmp`,
         );
         yield* fs.writeFileString(temporary, JSON.stringify(prefs, null, 2) + "\n").pipe(
-          Effect.andThen(existing?.mode === undefined ? Effect.void : fs.chmod(temporary, existing.mode)),
+          Effect.andThen(fs.chmod(temporary, existing?.mode ?? 0o600)),
           Effect.andThen(fs.rename(temporary, target)),
           Effect.tapError(() => Effect.ignore(fs.remove(temporary))),
         );

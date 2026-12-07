@@ -3,6 +3,7 @@
 // same core. Only src/index.ts imports this module.
 
 import { Config, Effect, Layer, Option } from "effect";
+import { existsSync, mkdirSync } from "node:fs";
 import { FetchHttpClient } from "effect/http";
 import { KeyValueStore, UserDirectories } from "effect/persistence";
 import { BunServices } from "@effect/platform-bun";
@@ -45,8 +46,17 @@ const servicesAt = (location: string) =>
     Layer.effect(ChapterCache, makeChapterCache(location)),
   );
 
+// A cache folder that verbum creates is private (0700): its file names say
+// which chapters a person reads. A folder that exists keeps its mode, since
+// $VERBUM_CACHE_DIR can name a folder other programs use.
+const privateFolder = (dir: string) =>
+  Effect.try(() => {
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  });
+
 const onDisk = Layer.unwrap(
-  Effect.map(cacheDirectory, (dir) =>
+  Effect.map(Effect.flatMap(cacheDirectory, privateFolder), (dir) =>
     servicesAt(dir).pipe(Layer.provide(KeyValueStore.layerFileSystem(dir))),
   ),
 );
