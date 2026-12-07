@@ -30,7 +30,7 @@ import {
 const ZERO = /^0+$/;
 const MAX_TREE_FILE = 2 * 1024 * 1024;
 
-class HookFailure extends Error {
+export class HookFailure extends Error {
   constructor(
     readonly what: string,
     readonly details: ReadonlyArray<string>,
