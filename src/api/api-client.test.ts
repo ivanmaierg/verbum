@@ -2,10 +2,11 @@
 // no redirect, a time limit and a size limit.
 
 import { describe, it, expect } from "bun:test";
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer, type Duration } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { DEFAULT_API_BASE_URL, USER_AGENT, apiBaseUrl, makeApiClient, type ApiClientOptions } from "@/api/api-client";
-import { makeHelloAoBibleRepositoryWith } from "@/api/hello-ao-bible-repository";
+import { LARGE_REQUEST_TIMEOUT, REQUEST_TIMEOUT } from "@/api/api-client";
+import { HelloAoBibleRepositoryLayer, makeHelloAoBibleRepositoryWith } from "@/api/hello-ao-bible-repository";
 import { BibleRepository } from "@/application/ports/bible-repository";
 import { makeBookId } from "@/domain/book-id";
 import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
@@ -112,6 +113,26 @@ describe("makeApiClient.get", () => {
     expect(aborted).toBe(true);
   });
 
+  it("the time limit of one call can be longer than the default (the translation list)", async () => {
+    expect(REQUEST_TIMEOUT).toBe("15 seconds");
+    expect(LARGE_REQUEST_TIMEOUT).toBe("60 seconds");
+    const slow = () => new Promise<Response>((resolve) => setTimeout(() => resolve(ok({ late: true })), 60));
+    const run = async (timeout: Duration.Input) => {
+      const fetch = recordingFetch(slow);
+      return Effect.runPromise(
+        makeApiClient().pipe(
+          Effect.flatMap((api) => api.get("/available_translations.json", timeout)),
+          Effect.result,
+          Effect.provide(fetch.layer),
+        ),
+      );
+    };
+    const short = await run("20 millis");
+    expect(short._tag === "Failure" && short.failure.message).toBe("the request timed out");
+    const long = await run("2 seconds");
+    expect(long._tag === "Success" && long.success.json).toEqual({ late: true });
+  });
+
   it("a body that does not end in time also fails with NetworkError", async () => {
     const { outcome } = await getWith(
       () => new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode("{")) })),
@@ -204,5 +225,33 @@ describe("the Bible API adapter and VERBUM_API_BASE_URL", () => {
 
   it("with an http base URL, no request is sent", async () => {
     expect(await requestedWith("http://demo.example/api")).toEqual([]);
+  });
+
+  // The adapter of the app (HelloAoBibleRepositoryLayer) reads the variable
+  // from the environment: here, an environment that holds only `value`.
+  const requestedByAppLayer = async (value: string | undefined) => {
+    const env: Record<string, string> = value === undefined ? {} : { VERBUM_API_BASE_URL: value };
+    const fetch = recordingFetch(() => new Response("{}", { status: 404 }));
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const repo = yield* BibleRepository;
+        yield* Effect.ignore(repo.getChapter(DEFAULT_TRANSLATION_ID, jhn, 3));
+      }).pipe(
+        Effect.provide(
+          HelloAoBibleRepositoryLayer.pipe(
+            Layer.provide(fetch.layer),
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+          ),
+        ),
+      ),
+    );
+    return fetch.calls.map((c) => c.url);
+  };
+
+  it("the app's adapter reads VERBUM_API_BASE_URL from the environment", async () => {
+    expect(await requestedByAppLayer(undefined)).toEqual(["https://bible.helloao.org/api/BSB/JHN/3.json"]);
+    expect(await requestedByAppLayer("https://mirror.example/v1")).toEqual(["https://mirror.example/v1/BSB/JHN/3.json"]);
+    expect(await requestedByAppLayer("http://mirror.example/v1")).toEqual([]);
+    expect(await requestedByAppLayer("")).toEqual(["https://bible.helloao.org/api/BSB/JHN/3.json"]);
   });
 });

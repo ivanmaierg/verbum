@@ -19,8 +19,10 @@ export const API_BASE_URL_VARIABLE = "VERBUM_API_BASE_URL";
 export const USER_AGENT = `verbum/${pkg.version} (+${pkg.homepage})`;
 
 // A chapter is a few KB and answers in well under a second. The translation
-// list is the largest response (about 1.3 MB).
+// list is the largest response (about 1.3 MB): it gets a longer time limit,
+// so a slow connection (down to about 25 KB/s) can still load it.
 export const REQUEST_TIMEOUT: Duration.Input = "15 seconds";
+export const LARGE_REQUEST_TIMEOUT: Duration.Input = "60 seconds";
 export const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 // apiBaseUrl — the base URL for a setting of VERBUM_API_BASE_URL. No setting
@@ -47,6 +49,7 @@ export function apiBaseUrl(setting: string | undefined): Result<string, string> 
 export interface ApiClientOptions {
   // The value of VERBUM_API_BASE_URL, if any.
   readonly baseUrlSetting?: string | undefined;
+  // For tests: one time limit for every request.
   readonly timeout?: Duration.Input;
   readonly maxResponseBytes?: number;
 }
@@ -90,11 +93,11 @@ export const makeApiClient = (options: ApiClientOptions = {}) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
     const base = apiBaseUrl(options.baseUrlSetting);
-    const timeout = options.timeout ?? REQUEST_TIMEOUT;
     const limit = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
 
-    // get — one GET of `path` (it starts with "/") under the base URL.
-    const get = (path: string): Effect.Effect<ApiResponse, NetworkError> =>
+    // get — one GET of `path` (it starts with "/") under the base URL, within
+    // `timeout` for the whole request, body included.
+    const get = (path: string, timeout: Duration.Input = REQUEST_TIMEOUT): Effect.Effect<ApiResponse, NetworkError> =>
       Effect.gen(function* () {
         // A bad VERBUM_API_BASE_URL fails every request: verbum never falls
         // back to another host than the one the user asked for.
@@ -118,7 +121,7 @@ export const makeApiClient = (options: ApiClientOptions = {}) =>
         // send verbum to another host or to plain http.
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
         Effect.timeoutOrElse({
-          duration: timeout,
+          duration: options.timeout ?? timeout,
           orElse: () => Effect.fail(networkError("the request timed out")),
         }),
       );

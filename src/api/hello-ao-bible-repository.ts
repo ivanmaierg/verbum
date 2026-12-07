@@ -6,7 +6,7 @@
 // rules of a request: base URL, User-Agent, time limit, size limit.
 
 import { Config, Effect, Layer, Option, Schema } from "effect";
-import { API_BASE_URL_VARIABLE, makeApiClient, type ApiClientOptions } from "@/api/api-client";
+import { API_BASE_URL_VARIABLE, LARGE_REQUEST_TIMEOUT, makeApiClient, type ApiClientOptions } from "@/api/api-client";
 import { BibleRepository } from "@/application/ports/bible-repository";
 import { ChapterNotFound, NetworkError, SchemaMismatch, RepoError } from "@/domain/errors";
 import type { Chapter, TextSpan, Verse } from "@/domain/passage";
@@ -100,7 +100,7 @@ export const makeHelloAoBibleRepositoryWith = (options: ApiClientOptions = {}) =
   // translation's own English name.
   const getTranslations = () =>
     Effect.gen(function* () {
-      const res = yield* api.get("/available_translations.json");
+      const res = yield* api.get("/available_translations.json", LARGE_REQUEST_TIMEOUT);
       if (res.status < 200 || res.status >= 300) {
         return yield* Effect.fail(NetworkError.make({ message: `HTTP ${res.status}` }));
       }
