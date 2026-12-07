@@ -23,9 +23,11 @@ import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } f
 import { messageForKey } from "@/tui/app/keys";
 import { readerView, screen, welcomeView } from "@/tui/app/view";
 import { themeFor } from "@/tui/theme/theme";
+import { GLYPHS } from "@/tui/chrome/chrome";
 
 const ThemeNameSchema = Schema.Literals(["fresco", "incunable"]);
 const ColorDepthSchema = Schema.Literals(["truecolor", "ansi256", "ansi16", "none"]);
+const GlyphModeSchema = Schema.Literals(["rich", "plain"]);
 
 const sameLoad = (s: ReaderState, ref: { book: string; chapter: number }, translationId: string) =>
   s.kind === "loading" &&
@@ -86,6 +88,7 @@ export const App = OpenTui.component({
     resume: Schema.NullOr(Session),
     theme: ThemeNameSchema,
     colors: ColorDepthSchema,
+    glyphs: GlyphModeSchema,
   }),
   model: Schema.Struct({
     screen: Schema.Literals(["welcome", "reader"]),
@@ -101,6 +104,8 @@ export const App = OpenTui.component({
     // The theme (Fresco or Incunable) and the colors the terminal shows.
     theme: ThemeNameSchema,
     colors: ColorDepthSchema,
+    // The glyph set: the design's, or the plain fallbacks (chrome.ts).
+    glyphs: GlyphModeSchema,
   }),
   message: AppMessage,
 }).make({
@@ -117,6 +122,7 @@ export const App = OpenTui.component({
         rows: $.props.rows,
         theme: $.props.theme,
         colors: $.props.colors,
+        glyphs: $.props.glyphs,
       });
     }
     const reader = resumeState(resume);
@@ -130,6 +136,7 @@ export const App = OpenTui.component({
       rows: $.props.rows,
       theme: $.props.theme,
       colors: $.props.colors,
+      glyphs: $.props.glyphs,
     }).run(FetchChapter.make({ ref: resume.ref, translationId: resume.translationId }));
   },
   update: {
@@ -183,7 +190,15 @@ export const App = OpenTui.component({
       size,
       model.screen === "welcome"
         ? welcomeView(h, theme, size)
-        : readerView(h, theme, model.reader, model.spinnerFrame, size, model.dimmed),
+        : readerView(
+            h,
+            { theme, glyphs: GLYPHS[model.glyphs] },
+            model.reader,
+            model.translation,
+            model.spinnerFrame,
+            size,
+            model.dimmed,
+          ),
     );
   },
 });

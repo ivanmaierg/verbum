@@ -5,7 +5,7 @@
 
 import type { Verse } from "@/domain/passage";
 import { displayWidth } from "@/tui/reader/display-width";
-import { PREFIX_LEN, boxWidthFor, wordWrap } from "@/tui/reader/reader-text";
+import { PREFIX_LEN, pageWidthFor, wordWrap } from "@/tui/reader/reader-text";
 
 export { HINT_SEPARATOR, displayWidth, fitHints, fitWidth } from "@/tui/reader/display-width";
 
@@ -13,11 +13,12 @@ export { HINT_SEPARATOR, displayWidth, fitHints, fitWidth } from "@/tui/reader/d
 // page starts at 0, so the list is never empty.
 export type Paginate = (verses: readonly Verse[]) => readonly number[];
 
-// wrapWidthFor — the columns a verse's text has inside a box of `boxWidth`:
-// the box without its border, the verse prefix and a 2-column right margin,
-// at least 20.
-export function wrapWidthFor(boxWidth: number): number {
-  return Math.max(20, boxWidth - 2 - PREFIX_LEN - 2);
+// wrapWidthFor — the columns a verse's text has on a page of `pageWidth`: the
+// page without the verse prefix and a right margin (5 columns on a full page,
+// 2 on a narrow one), at least 20.
+export function wrapWidthFor(pageWidth: number): number {
+  const rightMargin = pageWidth >= 72 ? 5 : 2;
+  return Math.max(20, pageWidth - PREFIX_LEN - rightMargin);
 }
 
 // pageEndFrom — the index after the last verse that fits on a page that
@@ -58,9 +59,9 @@ export const fixedPages =
     return starts;
   };
 
-// The rows of the reading view that are not verses: the top margin, the
-// frame's two borders, and the body's blank row above and below the text.
-export const READING_CHROME_ROWS = 5;
+// The rows of the reading view that are not verses: the top rule, the frieze,
+// its rule, a blank row, the HUD's rule and the HUD.
+export const READING_CHROME_ROWS = 6;
 
 // bodyRowsFor — the rows the verses have in a terminal of `rows` rows.
 export function bodyRowsFor(rows: number): number {
@@ -69,7 +70,7 @@ export function bodyRowsFor(rows: number): number {
 
 // paginateFor — the paging of a terminal of this size.
 export function paginateFor(columns: number, rows: number): Paginate {
-  const wrapWidth = wrapWidthFor(boxWidthFor(columns));
+  const wrapWidth = wrapWidthFor(pageWidthFor(columns));
   const bodyRows = bodyRowsFor(rows);
   return (verses) => pagesByHeight(verses, wrapWidth, bodyRows);
 }

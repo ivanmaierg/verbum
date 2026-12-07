@@ -36,7 +36,7 @@ const runApp = <A>(script: (app: Effect.Success<ReturnType<typeof mountApp>>) =>
     }).pipe(Effect.scoped, Effect.provide(appLayer)),
   );
 
-const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor" }, { width: 100, height: 30 });
+const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich" }, { width: 100, height: 30 });
 
 // Waits until the frame contains `text` (the fetch runs on a fiber); fails
 // with a clear message after ~2 s instead of returning a stale frame.
@@ -79,7 +79,9 @@ describe("TUI app (OpenTUI test renderer)", () => {
       }),
     );
     expect(frame).toContain("Nicodemus");
-    expect(frame).toContain("JHN 3");
+    expect(frame).toContain("IOANNES · III");
+    expect(frame).toContain("E V A N G E L I V M");
+    expect(frame).toContain("JHN·03·001");
   });
 
   // The stub API has no John 4, so `n` from John 3 ends on the 404 message.
@@ -96,10 +98,10 @@ describe("TUI app (OpenTUI test renderer)", () => {
       }),
     );
     expect(frame).toContain("last chapter reached");
-    expect(frame).toContain("JHN 4");
+    expect(frame).toContain("IOANNES · IV");
   });
 
-  it("follows the terminal width: the reading box shrinks on resize", async () => {
+  it("follows the terminal width: the page is at most 76 columns and shrinks on resize", async () => {
     const widths = await runApp((app) =>
       Effect.gen(function* () {
         yield* app.pressKey("x");
@@ -107,12 +109,12 @@ describe("TUI app (OpenTUI test renderer)", () => {
         yield* app.resize(60, 30);
         yield* app.settle;
         const narrow = yield* app.render;
-        const boxTop = (frame: string) => frame.split("\n").find((l) => l.includes("verbum")) ?? "";
-        return { wide: boxTop(wide).trim().length, narrow: boxTop(narrow).trim().length };
+        const topRule = (frame: string) => frame.split("\n").find((l) => l.includes("═")) ?? "";
+        return { wide: topRule(wide).trim().length, narrow: topRule(narrow).trim().length };
       }),
     );
-    expect(widths.wide).toBe(70); // min(70, 100 - 4)
-    expect(widths.narrow).toBe(56); // min(70, 60 - 4)
+    expect(widths.wide).toBe(76); // min(76, 100)
+    expect(widths.narrow).toBe(60); // min(76, 60)
   });
 
   it("t opens the translation picker; filtering and Enter reload the chapter in that translation", async () => {
@@ -129,14 +131,17 @@ describe("TUI app (OpenTUI test renderer)", () => {
         yield* app.settle;
         const filtered = yield* app.render;
         yield* app.pressEnter;
-        const reloaded = yield* frameWith(app, "JHN 3 — World English Bible");
+        // The picker is closed and the frieze names the new translation.
+        const reloaded = yield* frameWith(app, "JHN·03·001 │ ENGWEBP");
         return { list, filtered, reloaded, requested: [...fetch.requested] };
       }),
     );
     expect(result.list).toContain("Berean Standard Bible");
     expect(result.list).toContain("English");
     expect(result.filtered).toContain("World English Bible");
-    expect(result.filtered).not.toContain("Berean Standard Bible  ");
+    // The frieze still names the translation being read; the list does not.
+    expect(result.filtered).not.toContain("Berean Standard Bible (current)");
+    expect(result.reloaded).toContain("World English Bible");
     expect(result.reloaded).toContain("Nicodemus");
     expect(result.requested).toContain("https://bible.helloao.org/api/ENGWEBP/JHN/3.json");
   });
@@ -180,8 +185,8 @@ describe("TUI app (OpenTUI test renderer)", () => {
       }).pipe(Effect.scoped, Effect.provide(layer)),
     );
     // The first picker row is the saved favorite, highlighted, with its star.
-    const firstRow = result.opened.split("\n").find((l) => l.includes("▶"));
-    expect(firstRow).toContain("▶ ★ World English Bible");
+    const firstRow = result.opened.split("\n").find((l) => l.includes("☞"));
+    expect(firstRow).toContain("☞ ★ World English Bible");
     expect(result.opened).toContain("Tab ★ favorite");
     expect(result.unstarred).not.toContain("★ World English Bible");
     expect(result.afterRemove).toEqual([]);
@@ -239,7 +244,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
         }).pipe(Effect.scoped, Effect.provide(layer));
       }),
     );
-    const highlighted = result.frame.split("\n").find((l) => l.includes("▶"));
+    const highlighted = result.frame.split("\n").find((l) => l.includes("☞"));
     expect(highlighted).not.toContain("★"); // the screen: not a favorite
     expect(result.saved).toEqual([]); // the store agrees
   });

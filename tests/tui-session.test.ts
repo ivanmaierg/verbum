@@ -58,7 +58,7 @@ describe("TUI session (Ivan, option B)", () => {
   it("with a saved session the app skips the welcome screen and reopens there", async () => {
     const frame = await Effect.runPromise(
       Effect.gen(function* () {
-        const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: kjvJohn3v2, theme: "fresco", colors: "truecolor" }, { width: 100, height: 30 });
+        const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: kjvJohn3v2, theme: "fresco", colors: "truecolor", glyphs: "rich" }, { width: 100, height: 30 });
         return yield* frameWith(app, chapterText(3));
       }).pipe(
         Effect.scoped,
@@ -66,14 +66,15 @@ describe("TUI session (Ivan, option B)", () => {
       ),
     );
     expect(frame).not.toContain("any key to start");
-    expect(frame).toContain("JHN 3 — King James Version");
-    expect(frame).toMatch(/▶\s+2 verse 2/); // the cursor is on the saved verse
+    expect(frame).toContain("IOANNES · III");
+    expect(frame).toContain("King James Version");
+    expect(frame).toMatch(/☞\s+2  verse 2/); // the cursor is on the saved verse
   });
 
   it("reading a chapter and moving the cursor saves the session", async () => {
     const saved = await Effect.runPromise(
       Effect.gen(function* () {
-        const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor" }, { width: 100, height: 30 });
+        const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich" }, { width: 100, height: 30 });
         yield* app.pressKey("x");
         yield* app.settle;
         yield* app.typeText("john 3");
@@ -129,7 +130,7 @@ describe("TUI over a real preferences.json", () => {
       const result = await Effect.runPromise(
         Effect.gen(function* () {
           const resume = (yield* (yield* Verbum).lastSession) ?? null;
-          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume, theme: "fresco", colors: "truecolor" }, { width: 100, height: 30 });
+          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume, theme: "fresco", colors: "truecolor", glyphs: "rich" }, { width: 100, height: 30 });
           const reopened = yield* frameWith(app, chapterText(3));
           yield* app.pressKey("t");
           const picker = yield* frameWith(app, "World English Bible");
@@ -139,10 +140,11 @@ describe("TUI over a real preferences.json", () => {
           Effect.provide(commands.pipe(Layer.provideMerge(verbumOver(repository, noCacheLayer, preferences)))),
         ),
       );
-      expect(result.reopened).toContain("JHN 3 — King James Version");
-      expect(result.reopened).toMatch(/▶\s+2 verse 2/);
-      const firstRow = result.picker.split("\n").find((l) => l.includes("▶"));
-      expect(firstRow).toContain("▶ ★ World English Bible");
+      expect(result.reopened).toContain("IOANNES · III");
+      expect(result.reopened).toContain("King James Version");
+      expect(result.reopened).toMatch(/☞\s+2  verse 2/);
+      const firstRow = result.picker.split("\n").find((l) => l.includes("☞"));
+      expect(firstRow).toContain("☞ ★ World English Bible");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -155,7 +157,7 @@ describe("TUI loading (Ivan: keep the chapter visible and dimmed, no spinner jum
       Effect.gen(function* () {
         const gate = yield* Deferred.make<void>();
         return yield* Effect.gen(function* () {
-          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor" }, { width: 100, height: 30 });
+          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich" }, { width: 100, height: 30 });
           yield* app.pressKey("x");
           yield* app.settle;
           yield* app.typeText("john 3");
@@ -174,7 +176,7 @@ describe("TUI loading (Ivan: keep the chapter visible and dimmed, no spinner jum
       }),
     );
     expect(result.whileLoading).toContain(chapterText(3));
-    expect(result.whileLoading).toContain("JHN 4"); // the title already names the target
+    expect(result.whileLoading).toContain("IOANNES · IV"); // the frieze already names the target
     for (const frame of SPINNER_FRAMES) expect(result.whileLoading).not.toContain(frame);
     expect(result.after).toContain(chapterText(4));
     expect(result.after).not.toContain(chapterText(3));

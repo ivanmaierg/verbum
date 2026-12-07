@@ -47,7 +47,8 @@ describe("makeMemoryCachedBibleRepository", () => {
       }),
     );
     expect(a).toEqual(chapterOf(3));
-    expect(b).toEqual(chapterOf(3));
+    // The second read is the copy held in memory: it says so.
+    expect(b).toEqual({ ...chapterOf(3), source: "memory" });
     expect(inner.calls).toEqual([3]);
   });
 

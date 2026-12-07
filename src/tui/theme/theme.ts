@@ -78,6 +78,8 @@ export interface Theme extends Record<TokenName, TokenStyle> {
   readonly depth: ColorDepth;
   // Base text: the terminal's default foreground, never a fixed color.
   readonly text: TokenStyle;
+  // A verse number: dimmed gold. Without colors it is DIM.
+  readonly verseNumber: TokenStyle;
   // The selected row of a list: the signal color as the background. Without
   // colors it is the INVERSE attribute.
   readonly selection: { readonly fg: RGBA; readonly bg?: RGBA; readonly attributes: number };
@@ -151,6 +153,7 @@ function buildTheme(name: ThemeName, depth: ColorDepth): Theme {
     name,
     depth,
     text: { fg: DEFAULT_FG, attributes: TextAttributes.NONE },
+    verseNumber: depth === "none" ? tokens.dim : { fg: tokens.gold.fg, attributes: TextAttributes.DIM },
     selection,
     ...tokens,
   };

@@ -10,6 +10,7 @@ import { Renderer } from "effect/ui";
 import { createCliRenderer } from "@opentui/core";
 import { OpenTuiHost } from "@effect/ui-opentui";
 import { colorDepthFor, themeNameFor } from "@/tui/theme/theme";
+import { glyphModeFor } from "@/tui/chrome/chrome";
 import { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
 import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
@@ -115,6 +116,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
         resume,
         theme,
         colors,
+        glyphs: glyphModeFor(process.env),
       },
       renderer.root,
     ).pipe(Effect.provide(OpenTuiHost.layerFromRenderer(renderer)));

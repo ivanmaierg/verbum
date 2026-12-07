@@ -69,7 +69,7 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
         .filter(isRawVerse)
         .map((v) => ({ number: v.number, text: toVerseText(v.content) }));
 
-      const result: Chapter = { translationId, book, chapter, verses };
+      const result: Chapter = { translationId, book, chapter, verses, source: "network" };
       return result;
     });
 

@@ -11,6 +11,7 @@ import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import { displayWidth } from "@/tui/reader/reader-layout";
 import { PALETTES, type ColorDepth, type ThemeName } from "@/tui/theme/theme";
+import { TextAttributes } from "@opentui/core";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 import translationsJson from "@/api/__fixtures__/available-translations.json" with { type: "json" };
 
@@ -25,11 +26,11 @@ const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, Rem
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
-type Look = { readonly theme: ThemeName; readonly colors: ColorDepth };
+type Look = { readonly theme: ThemeName; readonly colors: ColorDepth; readonly glyphs?: "rich" | "plain" };
 const FRESCO: Look = { theme: "fresco", colors: "truecolor" };
 
 const mountAt = (width: number, height: number, look: Look = FRESCO) =>
-  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, ...look }, { width, height });
+  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, glyphs: "rich", ...look }, { width, height });
 type Mounted = Effect.Success<ReturnType<typeof mountAt>>;
 
 const runAt = <A>(
@@ -114,13 +115,26 @@ describe("TUI themes", () => {
     "#" + fg.toInts().slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
 
   for (const theme of ["fresco", "incunable"] as const) {
-    it(`${theme}: the cursor is the signal color, the frame is stone, the text is the terminal's`, async () => {
+    it(`${theme}: every token is where the design puts it`, async () => {
       const spans = await spansOfJohn3({ theme, colors: "truecolor" });
-      const cursor = spans.find((s) => s.text.includes("▶"));
-      const frame = spans.find((s) => s.text.includes("┌"));
+      const palette = PALETTES[theme];
+      const colorOf = (needle: string) => hexOf(spans.find((s) => s.text.includes(needle))!.fg);
+      // Ghost: the cursor and the position are the signal color.
+      expect(colorOf("☞")).toBe(palette.signal);
+      expect(colorOf("JHN·03·001")).toBe(palette.signal);
+      // Shell: rules are stone, the Latin title gold, the genre stone, the
+      // translation name and code lapis.
+      expect(colorOf("═")).toBe(palette.stone);
+      expect(colorOf("IOANNES · III")).toBe(palette.gold);
+      expect(colorOf("E V A N G E L I V M")).toBe(palette.stone);
+      expect(colorOf("Berean Standard Bible")).toBe(palette.lapis);
+      expect(colorOf("BSB")).toBe(palette.lapis);
+      // A verse number that has no focus is dimmed gold.
+      const number = spans.find((s) => /^\s+2\s+$/.test(s.text));
+      expect(hexOf(number!.fg)).toBe(palette.gold);
+      expect(number!.attributes & TextAttributes.DIM).toBe(TextAttributes.DIM);
+      // The verse text is the terminal's own color.
       const verse = spans.find((s) => s.text.includes("He came to Jesus"));
-      expect(hexOf(cursor!.fg)).toBe(PALETTES[theme].signal);
-      expect(hexOf(frame!.fg)).toBe(PALETTES[theme].stone);
       expect(verse?.fg.intent).toBe("default");
     });
   }
@@ -129,23 +143,23 @@ describe("TUI themes", () => {
     const spans = await spansOfJohn3(FRESCO);
     const focusedText = spans.find((s) => s.text.includes("Nicodemus"));
     expect(focusedText?.fg.intent).toBe("default");
-    // The marker and the number share one style, so they are one span.
-    const focus = spans.find((s) => s.text.includes("▶"));
-    expect(focus?.text).toMatch(/▶\s+1 /);
+    // The manicule and the number share one style, so they are one span.
+    const focus = spans.find((s) => s.text.includes("☞"));
+    expect(focus?.text).toMatch(/☞\s+1  /);
     expect(hexOf(focus!.fg)).toBe(PALETTES.fresco.signal);
   });
 
   it("NO_COLOR: no color at all; the frame still draws", async () => {
     const spans = await spansOfJohn3({ theme: "fresco", colors: "none" });
     expect(spans.filter((s) => s.fg.intent !== "default").map((s) => s.text)).toEqual([]);
-    expect(spans.some((s) => s.text.includes("┌"))).toBe(true);
-    expect(spans.some((s) => s.text.includes("▶"))).toBe(true);
+    expect(spans.some((s) => s.text.includes("═"))).toBe(true);
+    expect(spans.some((s) => s.text.includes("☞"))).toBe(true);
   });
 
   it("16 colors: only the terminal's own palette slots", async () => {
     const spans = await spansOfJohn3({ theme: "fresco", colors: "ansi16" });
     expect(spans.filter((s) => s.fg.intent === "rgb").map((s) => s.text)).toEqual([]);
-    expect(spans.find((s) => s.text.includes("▶"))?.fg.intent).toBe("indexed");
+    expect(spans.find((s) => s.text.includes("☞"))?.fg.intent).toBe("indexed");
   });
 });
 
@@ -187,7 +201,7 @@ describe("TUI fits the terminal", () => {
         return yield* app.render;
       }),
     );
-    expect(frame).toContain("▶141");
+    expect(frame).toContain("☞141");
     expect(usedRows(frame).at(-1)).toContain("Pick a chapter");
   });
 
@@ -201,7 +215,8 @@ describe("TUI fits the terminal", () => {
       }),
     );
     // John 3 has 36 verses; the cursor ends on the last one, on screen.
-    expect(seen).toMatch(/▶\s+36 /);
+    expect(seen).toMatch(/☞\s+36  /);
+    expect(seen).toContain("JHN·03·036");
     expect(usedRows(seen).at(-1)).toContain("q quit");
   });
 });
@@ -223,7 +238,7 @@ describe("palette", () => {
       }),
     );
     expect(frames.palette).toContain("Esc close");
-    expect(frames.back).toMatch(/▶\s+3 /);
+    expect(frames.back).toMatch(/☞\s+3  /);
     expect(frames.back).not.toContain("Type a reference");
   });
 });
@@ -241,18 +256,20 @@ describe("translation picker", () => {
   // Defect A5: the list opened on 'Auhelawa; the current one was not marked.
   it("lists the translation being read first, marked (current)", async () => {
     const frame = await openPicker(96, 32);
-    const first = frame.split("\n").find((row) => row.includes("▶"));
+    const first = frame.split("\n").find((row) => row.includes("☞"));
     expect(first).toContain("Berean Standard Bible (current)");
   });
 
-  // Defect A5: rows with other scripts shifted the right border.
+  // Defect A5: rows with other scripts ran past their columns.
   for (const [width, height] of SIZES) {
-    it(`every row keeps the right border in place at ${width}x${height}`, async () => {
+    it(`every row stays inside the page, with its right margin, at ${width}x${height}`, async () => {
       const frame = await openPicker(width, height);
-      const framed = usedRows(frame).filter((row) => row.includes("│"));
-      expect(framed.length).toBeGreaterThan(5);
-      const widths = new Set(framed.map((row) => displayWidth(row.trimEnd())));
-      expect([...widths]).toHaveLength(1);
+      const rows = usedRows(frame);
+      const top = rows.findIndex((row) => row.includes("─"));
+      const list = rows.slice(top + 1, -2);
+      expect(list.length).toBeGreaterThan(5);
+      const page = displayWidth(rows[0]!.trimEnd());
+      for (const row of list) expect(displayWidth(row.trimEnd())).toBeLessThanOrEqual(page - 2);
     });
   }
 });

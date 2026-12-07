@@ -80,7 +80,8 @@ describe("makeCachedBibleRepository", () => {
     );
     expect(inner.calls()).toBe(1);
     expect(result.first).toEqual(john3);
-    expect(result.second).toEqual(john3);
+    // The second read is the stored copy: it says so.
+    expect(result.second).toEqual({ ...john3, source: "disk" });
     expect(JSON.parse(result.stored!)).toEqual({ verses: john3.verses });
   });
 

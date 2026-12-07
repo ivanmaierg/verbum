@@ -62,8 +62,9 @@ describe("page lookup", () => {
 });
 
 describe("wrapWidthFor", () => {
-  it("is the box width without the border, the verse prefix and a right margin, at least 20", () => {
-    expect(wrapWidthFor(70)).toBe(61);
+  it("is the page width without the verse prefix and a right margin, at least 20", () => {
+    expect(wrapWidthFor(76)).toBe(60); // 76 - 11 - 5, as in the approved mock
+    expect(wrapWidthFor(60)).toBe(47); // 60 - 11 - 2
     expect(wrapWidthFor(10)).toBe(20);
   });
 });
