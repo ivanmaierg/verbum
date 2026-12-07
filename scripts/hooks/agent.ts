@@ -100,7 +100,7 @@ function refuse(lines: ReadonlyArray<string>): never {
 function preShell(input: HookInput, root: string): void {
   const command = input.tool_input?.command;
   if (typeof command !== "string") return;
-  const refusals: Refusal[] = shellRefusals(command, { cwd: input.cwd ?? root, root });
+  const refusals: Refusal[] = shellRefusals(command, { cwd: input.cwd ?? root, root, realPath });
   if (refusals.length === 0) return;
   refuse([
     "verbum agent hook: this shell command was refused.",

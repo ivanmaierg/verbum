@@ -158,6 +158,24 @@ describe("agent.ts pre-shell", () => {
   });
 });
 
+describe("normal work passes", () => {
+  it("the commands of a normal change: branch, test, commit, push a feature branch, open a pull request", () => {
+    const dir = repo();
+    for (const command of [
+      "git switch -c feat/notes",
+      "bun run typecheck && bun run test",
+      "git add docs/notes.md && git commit -m 'docs: add notes'",
+      "git commit -F .git/COMMIT_MSG_DRAFT",
+      "git push -u origin feat/notes",
+      "gh pr create --base main --head feat/notes --title 'docs: add notes' --body-file body.md",
+      "gh pr checks 12 --watch",
+      "rm -rf node_modules dist",
+    ]) {
+      expect([command, hook("pre-shell", dir, { tool_name: "Bash", tool_input: { command } }).code]).toEqual([command, 0]);
+    }
+  });
+});
+
 describe("agent.ts pre-file", () => {
   it("refuses a write with a home folder path, naming the line, not the text", () => {
     const dir = repo();

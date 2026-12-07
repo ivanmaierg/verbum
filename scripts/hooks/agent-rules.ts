@@ -316,7 +316,13 @@ function hooksPathRefusal(words: ReadonlyArray<string>): Refusal | null {
 }
 
 // The targets of rm, rmdir or unlink that are outside `root` (or not plain).
-function deleteRefusal(cmd: ReadonlyArray<string>, raw: ReadonlyArray<string>, cwd: string, root: string): Refusal | null {
+function deleteRefusal(
+  cmd: ReadonlyArray<string>,
+  raw: ReadonlyArray<string>,
+  cwd: string,
+  root: string,
+  real: (path: string) => string,
+): Refusal | null {
   const offset = raw.length - cmd.length;
   let options = true;
   for (let j = 1; j < cmd.length; j++) {
@@ -328,8 +334,8 @@ function deleteRefusal(cmd: ReadonlyArray<string>, raw: ReadonlyArray<string>, c
     if (options && target.startsWith("-")) continue;
     const text = raw[j + offset] ?? target;
     if (/[$`*?~[]/.test(text) || target === "") return DELETE_OUTSIDE;
-    const full = isAbsolute(target) ? target : resolve(cwd, target);
-    const rel = relative(root, full);
+    const full = real(isAbsolute(target) ? target : resolve(cwd, target));
+    const rel = relative(real(root), full);
     if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return DELETE_OUTSIDE;
   }
   return null;
@@ -339,6 +345,8 @@ export interface ShellContext {
   // The folder the command runs in, and the repository root.
   readonly cwd: string;
   readonly root: string;
+  // Resolves symbolic links (/var and /private/var on macOS). Default: none.
+  readonly realPath?: (path: string) => string;
 }
 
 export function shellRefusals(command: string, context: ShellContext, depth = 0): Refusal[] {
@@ -363,7 +371,7 @@ export function shellRefusals(command: string, context: ShellContext, depth = 0)
       }
       if (name === "eval") out.push(...shellRefusals(cmd.slice(1).join(" "), context, depth + 1));
       if (DELETERS.has(name)) {
-        const refusal = deleteRefusal(cmd, simple.raw, context.cwd, context.root);
+        const refusal = deleteRefusal(cmd, simple.raw, context.cwd, context.root, context.realPath ?? ((p) => p));
         if (refusal !== null) out.push(refusal);
       }
     }
