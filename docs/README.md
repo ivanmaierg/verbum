@@ -9,7 +9,8 @@ This directory holds the design and decision history for `verbum`.
 | [architecture.md](architecture.md) | The current design — layers, ports, domain model, tech stack |
 | [roadmap.md](roadmap.md) | v1 through v10: what each version adds |
 | [user-flow.md](user-flow.md) | How users interact with the app — journeys, intents, modes |
-| [ui-sketches.md](ui-sketches.md) | Visual design — ASCII mockups, style legend, layout rules, CLI output formats |
+| [ui-sketches.md](ui-sketches.md) | Visual design — the tokens, the screens as built, layout rules, CLI output formats |
+| [design/](design/) | The approved mock of the visual identity (`shell-ghost-mock.html`), captures of the binary before the work (`before/`) and after each phase (`captures/`) |
 | [house-rules.md](house-rules.md) | The 12 enforceable code-review rules that keep the architecture portable to Go |
 | [decisions/](decisions/) | Architecture Decision Records (ADRs) — the *why* behind every major choice |
 
