@@ -257,6 +257,20 @@ describe("Verbum translations", () => {
     expect([before, on, off]).toEqual([false, true, false]);
   });
 
+  it("theme has no saved choice by default; setTheme saves one", async () => {
+    const layer = verbumOver(stubRepositoryLayer(() => Effect.die("unused")), undefined, memoryPreferencesStoreLayer());
+    const [before, after] = await withVerbum(
+      (v) =>
+        Effect.gen(function* () {
+          const before = yield* v.theme;
+          yield* v.setTheme("incunable");
+          return [before, yield* v.theme] as const;
+        }),
+      layer,
+    );
+    expect([before, after]).toEqual([undefined, "incunable"]);
+  });
+
   it("readChapter in another translation reads and prefetches in that translation", async () => {
     const asked: string[] = [];
     const layer = verbumOver(

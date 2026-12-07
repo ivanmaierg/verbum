@@ -358,4 +358,76 @@ describe("JSON preferences store (ADR 0008)", () => {
       expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1, session });
     });
   });
+
+  // The theme choice (ADR 0012): an optional key in the same file. A file
+  // from before the choice stays valid and has no choice.
+  describe("theme choice", () => {
+    it("there is none when there is no file, and an old file without the key keeps loading", async () => {
+      const dir = join(root, "theme-old-file");
+      expect(await withStore(dir, (store) => store.loadTheme)).toBeUndefined();
+      mkdirSync(dir, { recursive: true });
+      const old = { version: 1, session, favorites: ["KJV"], redLetter: true };
+      writeFileSync(join(dir, PREFERENCES_FILE), JSON.stringify(old));
+      const [theme, loadedSession, favorites, redLetter] = await withStore(dir, (store) =>
+        Effect.all([store.loadTheme, store.loadSession, store.loadFavorites, store.loadRedLetter]),
+      );
+      expect(theme).toBeUndefined();
+      expect(loadedSession).toEqual(session);
+      expect(favorites).toEqual(["KJV"]);
+      expect(redLetter).toBe(true);
+      // Reading does not write the key.
+      expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8"))).toEqual(old);
+    });
+
+    it("a choice is saved as the theme key, next to the other keys", async () => {
+      const dir = join(root, "theme-set");
+      await withStore(dir, (store) => store.saveSession(session));
+      await withStore(dir, (store) => store.setRedLetter(true));
+      await withStore(dir, (store) => store.setTheme("fresco"));
+      expect(await withStore(dir, (store) => store.loadTheme)).toBe("fresco");
+      expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8"))).toEqual({
+        version: 1,
+        session,
+        redLetter: true,
+        theme: "fresco",
+      });
+      await withStore(dir, (store) => store.setTheme("auto"));
+      expect(await withStore(dir, (store) => store.loadTheme)).toBe("auto");
+    });
+
+    it("a session, favorite or red letter save keeps the choice", async () => {
+      const dir = join(root, "theme-kept");
+      await withStore(dir, (store) => store.setTheme("incunable"));
+      await withStore(dir, (store) => store.saveSession(session));
+      await withStore(dir, (store) => addFavorites(store, ["WEB"]));
+      await withStore(dir, (store) => store.setRedLetter(true));
+      expect(await withStore(dir, (store) => store.loadTheme)).toBe("incunable");
+    });
+
+    it("a value that is not a theme reads as no choice, and the other keys still load", async () => {
+      for (const bad of ["solarized", "FRESCO", 3, null, ["terminal"]]) {
+        const dir = join(root, `theme-bad-${JSON.stringify(bad).replace(/\W/g, "")}`);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, PREFERENCES_FILE), JSON.stringify({ version: 1, session, theme: bad }));
+        expect(await withStore(dir, (store) => store.loadTheme)).toBeUndefined();
+        expect(await withStore(dir, (store) => store.loadSession)).toEqual(session);
+      }
+    });
+
+    it("a file that cannot be read fails the save and is left as it is", async () => {
+      if (runsAsRoot) return; // root reads every file
+      const dir = join(root, "theme-unreadable");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, PREFERENCES_FILE);
+      writeFileSync(file, JSON.stringify({ version: 1, session }));
+      chmodSync(file, 0o000);
+      try {
+        const error = await withStore(dir, (store) => Effect.flip(store.setTheme("fresco")));
+        expect(error._tag).toBe("PreferencesError");
+      } finally {
+        chmodSync(file, 0o644);
+      }
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1, session });
+    });
+  });
 });

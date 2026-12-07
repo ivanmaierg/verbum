@@ -7,7 +7,7 @@ import { Deferred, Effect, Layer, Logger, Ref, References } from "effect";
 import { PreferencesError } from "@/domain/errors";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession, RememberTheme } from "@/tui/app/fetch-chapter";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, noCacheLayer, stubFetch, verbumOver } from "@/testing/stub-layers";
 import { memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
@@ -24,7 +24,7 @@ const fetch = stubFetch((url) =>
       ? jsonResponse(fixtureJson)
       : jsonResponse({}, 404),
 );
-const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer).pipe(
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
@@ -156,7 +156,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
   it("favorites come first with a star; Tab toggles one and saves the list", async () => {
     const preferences = memoryPreferencesStoreLayer(undefined, ["ENGWEBP"]);
     const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
-    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer).pipe(
       Layer.provideMerge(VerbumLayer),
       Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
       Layer.provideMerge(preferences),
@@ -202,7 +202,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
   it("r saves the red letter option: on, then off", async () => {
     const preferences = memoryPreferencesStoreLayer();
     const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
-    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer).pipe(
       Layer.provideMerge(VerbumLayer),
       Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
       Layer.provideMerge(preferences),
@@ -257,7 +257,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
           }),
         ).pipe(Layer.provide(memoryPreferencesStoreLayer()));
         const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
-        const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+        const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer).pipe(
           Layer.provideMerge(VerbumLayer),
           Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
           Layer.provideMerge(preferences),
@@ -313,7 +313,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
       }),
     ).pipe(Layer.provide(memoryPreferencesStoreLayer()));
     const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
-    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer).pipe(
       Layer.provideMerge(VerbumLayer),
       Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
       Layer.provideMerge(failing),

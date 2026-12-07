@@ -8,31 +8,114 @@ import {
   contrastRatio,
   mixHex,
   nearestAnsi256,
+  themeChoiceFor,
   themeFor,
   themeNameFor,
   type ColorDepth,
   type ThemeName,
 } from "@/tui/theme/theme";
 
-describe("themeNameFor (Fresco on a dark terminal, Incunable on a light one)", () => {
-  it("follows the terminal's theme mode", () => {
-    expect(themeNameFor({ mode: "dark" })).toBe("fresco");
-    expect(themeNameFor({ mode: "light" })).toBe("incunable");
+describe("themeChoiceFor (VERBUM_THEME, then the saved choice, then terminal)", () => {
+  it("is terminal when nothing chooses a theme", () => {
+    expect(themeChoiceFor({})).toBe("terminal");
+    expect(themeChoiceFor({ env: undefined, saved: undefined })).toBe("terminal");
   });
 
-  it("is Fresco when the terminal does not say", () => {
-    expect(themeNameFor({ mode: null })).toBe("fresco");
+  it("a saved choice wins over the default", () => {
+    expect(themeChoiceFor({ saved: "fresco" })).toBe("fresco");
+    expect(themeChoiceFor({ saved: "auto" })).toBe("auto");
   });
 
-  it("VERBUM_THEME overrides the terminal", () => {
-    expect(themeNameFor({ mode: "dark", override: "incunable" })).toBe("incunable");
-    expect(themeNameFor({ mode: "light", override: "fresco" })).toBe("fresco");
-    expect(themeNameFor({ mode: "light", override: "FRESCO" })).toBe("fresco");
+  it("VERBUM_THEME wins over a saved choice", () => {
+    expect(themeChoiceFor({ env: "incunable", saved: "fresco" })).toBe("incunable");
+    expect(themeChoiceFor({ env: "Terminal", saved: "fresco" })).toBe("terminal");
+    expect(themeChoiceFor({ env: "AUTO", saved: "terminal" })).toBe("auto");
   });
 
-  it("ignores a value that is not a theme", () => {
-    expect(themeNameFor({ mode: "light", override: "solarized" })).toBe("incunable");
-    expect(themeNameFor({ mode: "dark", override: "" })).toBe("fresco");
+  it("ignores a VERBUM_THEME value that is not a theme", () => {
+    expect(themeChoiceFor({ env: "solarized", saved: "incunable" })).toBe("incunable");
+    expect(themeChoiceFor({ env: "", saved: "fresco" })).toBe("fresco");
+    expect(themeChoiceFor({ env: "solarized" })).toBe("terminal");
+  });
+});
+
+describe("themeNameFor (the theme a choice draws)", () => {
+  it("auto is Fresco on a dark terminal, Incunable on a light one", () => {
+    expect(themeNameFor("auto", "dark")).toBe("fresco");
+    expect(themeNameFor("auto", "light")).toBe("incunable");
+  });
+
+  it("auto is Fresco when the terminal does not say", () => {
+    expect(themeNameFor("auto", null)).toBe("fresco");
+  });
+
+  it("every other choice is its own theme, whatever the terminal's mode", () => {
+    expect(themeNameFor("terminal", "light")).toBe("terminal");
+    expect(themeNameFor("terminal", "dark")).toBe("terminal");
+    expect(themeNameFor("fresco", "light")).toBe("fresco");
+    expect(themeNameFor("incunable", "dark")).toBe("incunable");
+  });
+});
+
+describe("the terminal theme (the terminal's own 16 colors)", () => {
+  const ACCENTS = ["gold", "lapis", "rubric", "signal", "amber"] as const;
+  const COLORED: readonly ColorDepth[] = ["truecolor", "ansi256", "ansi16"];
+
+  it("every accent is a slot of the terminal's 16 colors, at every color depth", () => {
+    for (const depth of COLORED) {
+      const t = themeFor("terminal", depth);
+      expect(ACCENTS.map((token) => [token, t[token].fg.intent, t[token].fg.slot])).toEqual([
+        ["gold", "indexed", 3],
+        ["lapis", "indexed", 4],
+        ["rubric", "indexed", 1],
+        ["signal", "indexed", 6],
+        ["amber", "indexed", 5],
+      ]);
+    }
+  });
+
+  it("no two accents share a slot, so gold and amber stay apart on any palette", () => {
+    const t = themeFor("terminal", "truecolor");
+    expect(new Set(ACCENTS.map((token) => t[token].fg.slot)).size).toBe(ACCENTS.length);
+    expect(t.gold.fg.slot).not.toBe(t.amber.fg.slot);
+  });
+
+  it("text is the terminal's default foreground; stone and dim are that color dimmed", () => {
+    const t = themeFor("terminal", "truecolor");
+    expect([t.text.fg.intent, t.text.attributes]).toEqual(["default", TextAttributes.NONE]);
+    expect([t.stone.fg.intent, t.stone.attributes]).toEqual(["default", TextAttributes.DIM]);
+    expect([t.dim.fg.intent, t.dim.attributes]).toEqual(["default", TextAttributes.DIM]);
+  });
+
+  it("a verse number is the gold slot, dimmed", () => {
+    const n = themeFor("terminal", "truecolor").verseNumber;
+    expect([n.fg.intent, n.fg.slot, n.attributes]).toEqual(["indexed", 3, TextAttributes.DIM]);
+  });
+
+  // OpenTUI swaps fg and bg of an INVERSE cell, then sends the reverse
+  // attribute: the default color and the signal slot go out swapped.
+  it("the selected row is reverse video over the signal slot: it works on any palette", () => {
+    const s = themeFor("terminal", "truecolor").selection;
+    expect(s.attributes).toBe(TextAttributes.INVERSE);
+    expect(s.fg.intent).toBe("default");
+    expect([s.bg?.intent, s.bg?.slot]).toEqual(["indexed", 6]);
+  });
+
+  it("the rain is the signal slot; its tail is dimmed", () => {
+    const [head, mid, tail] = themeFor("terminal", "truecolor").rain;
+    expect([head.fg.slot, head.attributes]).toEqual([6, TextAttributes.NONE]);
+    expect([mid.fg.slot, mid.attributes]).toEqual([6, TextAttributes.DIM]);
+    expect([tail.fg.slot, tail.attributes]).toEqual([6, TextAttributes.DIM]);
+  });
+
+  it("without colors it is every theme without colors", () => {
+    const terminal = themeFor("terminal", "none");
+    const fresco = themeFor("fresco", "none");
+    for (const token of TOKEN_NAMES) {
+      expect([terminal[token].fg.intent, terminal[token].attributes]).toEqual([fresco[token].fg.intent, fresco[token].attributes]);
+    }
+    expect(terminal.selection.attributes).toBe(TextAttributes.INVERSE);
+    expect(terminal.selection.fg.intent).toBe("default");
   });
 });
 
@@ -108,6 +191,10 @@ describe("themeFor (the styles a view spreads into an element)", () => {
     ["incunable", "ansi256"],
     ["incunable", "ansi16"],
     ["incunable", "none"],
+    ["terminal", "truecolor"],
+    ["terminal", "ansi256"],
+    ["terminal", "ansi16"],
+    ["terminal", "none"],
   ];
 
   it("truecolor uses the palette's hex", () => {
@@ -117,7 +204,7 @@ describe("themeFor (the styles a view spreads into an element)", () => {
     expect(themeFor("incunable", "truecolor").gold.fg.toInts().slice(0, 3)).toEqual([0x7d, 0x5a, 0x0c]);
   });
 
-  it("base text is the terminal's default foreground at every depth and in both themes", () => {
+  it("base text is the terminal's default foreground at every depth and in every theme", () => {
     for (const [name, depth] of every) {
       const t = themeFor(name, depth);
       expect(t.text.fg.intent).toBe("default");

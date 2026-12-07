@@ -13,15 +13,17 @@ import { inertText } from "@/domain/inert-text";
 import {
   PreferencesStore,
   Session,
+  ThemeChoice,
   type PreferencesStoreShape,
 } from "@/application/ports/preferences-store";
 
 export const PREFERENCES_FILE = "preferences.json";
 
-// Version 1: { version: 1, session?, favorites?, redLetter? }. Every key is
-// optional: a file from before favorites has only `session`, a reader can
-// favorite a translation before any session, and a file from before the red
-// letter option has no `redLetter` (the option is then off).
+// Version 1: { version: 1, session?, favorites?, redLetter?, theme? }. Every
+// key is optional: a file from before favorites has only `session`, a reader
+// can favorite a translation before any session, a file from before the red
+// letter option has no `redLetter` (the option is then off), and a file from
+// before the theme choice has no `theme` (the client's default applies).
 //
 // Each key decodes on its own (review of PR #31): a bad `favorites` value
 // does not lose the session, and the other way round. A save replaces only
@@ -57,6 +59,11 @@ const favoritesOf = (file: RawFile): ReadonlyArray<string> =>
 
 // The red letter option is on only when the key is exactly true.
 const redLetterOf = (file: RawFile): boolean => file.redLetter === true;
+
+// The theme choice, only when the key is one of the theme names; anything
+// else is no choice.
+const isThemeChoice = Schema.is(ThemeChoice);
+const themeOf = (file: RawFile): ThemeChoice | undefined => (isThemeChoice(file.theme) ? file.theme : undefined);
 
 // The favorites after adding (at the end, once) or removing one id.
 const withFavorite = (ids: ReadonlyArray<string>, id: string, favorite: boolean): ReadonlyArray<string> =>
@@ -150,6 +157,8 @@ export const makeJsonPreferencesStore = (directory: string) =>
         update((prefs) => ({ ...prefs, favorites: withFavorite(favoritesOf(prefs), id, favorite) })),
       loadRedLetter: Effect.map(loadPreferences, redLetterOf),
       setRedLetter: (on: boolean) => update((prefs) => ({ ...prefs, redLetter: on })),
+      loadTheme: Effect.map(loadPreferences, themeOf),
+      setTheme: (theme: ThemeChoice) => update((prefs) => ({ ...prefs, theme })),
     } satisfies PreferencesStoreShape;
   });
 
@@ -161,6 +170,7 @@ export const memoryPreferencesStoreLayer = (
   initial?: Session,
   initialFavorites: ReadonlyArray<string> = [],
   initialRedLetter = false,
+  initialTheme?: ThemeChoice,
 ) =>
   Layer.effect(
     PreferencesStore,
@@ -168,7 +178,10 @@ export const memoryPreferencesStoreLayer = (
       const session = yield* Ref.make<Session | undefined>(initial);
       const favorites = yield* Ref.make<ReadonlyArray<string>>(initialFavorites);
       const redLetter = yield* Ref.make(initialRedLetter);
+      const theme = yield* Ref.make<ThemeChoice | undefined>(initialTheme);
       return {
+        loadTheme: Ref.get(theme),
+        setTheme: (value: ThemeChoice) => Ref.set(theme, value),
         loadSession: Ref.get(session),
         saveSession: (value: Session) => Ref.set(session, value),
         loadFavorites: Ref.get(favorites),

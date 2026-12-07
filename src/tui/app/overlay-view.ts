@@ -148,10 +148,14 @@ const gridRows = (h: H, look: Look, box: AediculaBox, items: readonly number[], 
 // ─── INDEX: the palette ───────────────────────────────────────────────────────
 
 const LABEL_WIDTH = 16;
+// A command's detail column: one wider, so the details of the Theme commands
+// line up ("Theme Incunable" is the longest label with a detail).
+const COMMAND_LABEL_WIDTH = 17;
 
 const paletteItemRow = (h: H, look: Look, box: AediculaBox, item: PaletteItem, selected: boolean) => {
   const t = look.theme;
-  const columns = twoColumns(item.label, item.detail, LABEL_WIDTH, box.inner - 6);
+  const labelWidth = item.kind === "command" ? COMMAND_LABEL_WIDTH : LABEL_WIDTH;
+  const columns = twoColumns(item.label, item.detail, labelWidth, box.inner - 6);
   return frameRow(
     h,
     t,

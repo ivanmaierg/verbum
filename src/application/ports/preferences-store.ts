@@ -18,6 +18,13 @@ export const Session = Schema.Struct({
 
 export type Session = typeof Session.Type;
 
+// The theme a reader chose (ADR 0012): `terminal` takes the terminal's own 16
+// colors, `fresco` and `incunable` are verbum's palettes, `auto` is Fresco or
+// Incunable from the terminal's theme mode.
+export const THEME_CHOICES = ["terminal", "fresco", "incunable", "auto"] as const;
+export const ThemeChoice = Schema.Literals(THEME_CHOICES);
+export type ThemeChoice = typeof ThemeChoice.Type;
+
 export interface PreferencesStoreShape {
   // The saved session, or undefined when there is none or it cannot be read.
   readonly loadSession: Effect.Effect<Session | undefined>;
@@ -37,6 +44,11 @@ export interface PreferencesStoreShape {
   readonly loadRedLetter: Effect.Effect<boolean>;
   // Turns the option on or off. Fails like saveSession.
   readonly setRedLetter: (on: boolean) => Effect.Effect<void, PreferencesError>;
+  // The saved theme choice. Undefined when it was never set, when it is not a
+  // theme, or when it cannot be read: the client then uses its default.
+  readonly loadTheme: Effect.Effect<ThemeChoice | undefined>;
+  // Saves the theme choice. Fails like saveSession.
+  readonly setTheme: (theme: ThemeChoice) => Effect.Effect<void, PreferencesError>;
 }
 
 export class PreferencesStore extends Context.Service<PreferencesStore, PreferencesStoreShape>()(

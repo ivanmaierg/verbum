@@ -8,7 +8,7 @@ import type { Translation, TranslationId } from "@/domain/translations";
 // The state and action types come from their Schemas (reader-state.ts).
 import type { ReaderAction, ReaderState } from "@/tui/reader/reader-state";
 import { fixedPages, pageEndFor, pageStartFor, type Paginate } from "@/tui/reader/reader-layout";
-import { bookPartOf, paletteItems, type PaletteCommandId, type PaletteItem } from "@/tui/reader/palette-items";
+import { bookPartOf, paletteItems, themeOfCommand, type PaletteCommandId, type PaletteItem } from "@/tui/reader/palette-items";
 
 export type { ReaderAction, ReaderState, TranslationPickerSubState } from "@/tui/reader/reader-state";
 
@@ -190,8 +190,8 @@ const handlers = {
     // Red letter is an option of the app: the palette closes, and the app
     // turns the option.
     // Show keybindings is the app's too: the palette closes, and the app
-    // opens the keys view.
-    if (item.id === "red-letter" || item.id === "keys") return s.returnTo ?? s;
+    // opens the keys view. So is a Theme command: the app switches the theme.
+    if (item.id === "red-letter" || item.id === "keys" || themeOfCommand(item.id) !== undefined) return s.returnTo ?? s;
     if (item.id === "switch-translation" && s.returnTo?.kind === "loaded") {
       return {
         ...s.returnTo,

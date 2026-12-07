@@ -3,7 +3,7 @@
 // selected row.
 
 import { describe, it, expect } from "bun:test";
-import { initialReaderState, paletteItemsOf, readerReducer } from "@/tui/reader/reader-reducer";
+import { initialReaderState, paletteItemsOf, readerReducer, selectedPaletteCommand } from "@/tui/reader/reader-reducer";
 import type { ReaderAction, ReaderState } from "@/tui/reader/reader-reducer";
 import type { Passage } from "@/domain/passage";
 import type { Reference } from "@/domain/reference";
@@ -28,6 +28,8 @@ const reading: Extract<ReaderState, { kind: "loaded" }> = {
 };
 
 const run = (state: ReaderState, ...actions: ReaderAction[]) => actions.reduce((s, a) => readerReducer(s, a), state);
+
+const THEME_COMMANDS = ["command:Theme terminal", "command:Theme Fresco", "command:Theme Incunable", "command:Theme auto"];
 const typed = (query: string, from: ReaderState = initialReaderState) => run(from, { type: "QueryTyped", query });
 const labels = (state: ReaderState) => paletteItemsOf(state).map((i) => `${i.kind}:${i.label}`);
 const selected = (state: ReaderState) =>
@@ -48,7 +50,7 @@ describe("palette list", () => {
   it("an empty query selects nothing; Down selects the first row", () => {
     const palette = run(reading, { type: "PaletteReopened" });
     expect(palette.kind === "awaiting" && palette.selectedIndex).toBe(-1);
-    expect(labels(palette)).toEqual(["command:Switch translation", "command:Red letter", "command:Show keybindings", "command:Quit"]);
+    expect(labels(palette)).toEqual(["command:Switch translation", "command:Red letter", ...THEME_COMMANDS, "command:Show keybindings", "command:Quit"]);
     expect(selected(run(palette, { type: "SuggestionMovedDown" }))).toBe("Switch translation");
   });
 
@@ -97,6 +99,12 @@ describe("Enter in the palette acts on the selected row", () => {
     expect(index).toBeGreaterThanOrEqual(0);
     const moves = Array.from({ length: index }, (): ReaderAction => ({ type: "SuggestionMovedDown" }));
     expect(run(palette, ...moves, { type: "QuerySubmitted" })).toEqual(reading);
+  });
+
+  it("a Theme command closes the palette: back to the chapter (the app switches the theme)", () => {
+    const palette = run(reading, { type: "PaletteReopened" }, { type: "QueryTyped", query: "incunable" });
+    expect(selectedPaletteCommand(palette)).toBe("theme-incunable");
+    expect(run(palette, { type: "QuerySubmitted" })).toEqual(reading);
   });
 
   it("Show keybindings closes the palette: back to the chapter (the app opens the keys view)", () => {

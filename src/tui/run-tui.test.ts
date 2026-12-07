@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { debugLogLayer, motionFor, terminalProblem, widthMethodOverride } from "@/tui/run-tui";
+import { debugLogLayer, motionFor, terminalProblem, waitsForThemeMode, widthMethodOverride } from "@/tui/run-tui";
 import { clockAfterFetch, clockAfterKey, clockAfterTick, isStaleResult, screenAfter } from "@/tui/app/app";
 import { ARRIVAL_TICKS, LOAD_VISIBLE_TICKS } from "@/tui/chrome/loading";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
@@ -44,6 +44,21 @@ describe("motionFor (VERBUM_NO_MOTION turns every animation off)", () => {
   it("a terminal that is not interactive has no motion", () => {
     expect(motionFor({}, false)).toBe(false);
     expect(motionFor({}, undefined)).toBe(false);
+  });
+});
+
+describe("waitsForThemeMode (auto needs the terminal's mode)", () => {
+  it("waits when VERBUM_THEME is not set, is not a theme, or is auto: the preferences or the palette can choose auto", () => {
+    expect(waitsForThemeMode(undefined)).toBe(true);
+    expect(waitsForThemeMode("")).toBe(true);
+    expect(waitsForThemeMode("solarized")).toBe(true);
+    expect(waitsForThemeMode("Auto")).toBe(true);
+  });
+
+  it("does not wait when VERBUM_THEME fixes a theme that needs no mode", () => {
+    expect(waitsForThemeMode("terminal")).toBe(false);
+    expect(waitsForThemeMode("fresco")).toBe(false);
+    expect(waitsForThemeMode("INCUNABLE")).toBe(false);
   });
 });
 

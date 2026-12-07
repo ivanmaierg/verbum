@@ -9,6 +9,8 @@ import { ParseError, RepoError, CacheError } from "@/domain/errors";
 export { BookIdSchema, ReferenceSchema } from "@/domain/schemas";
 // The saved reading session (preferences, ADR 0008).
 export { Session } from "@/application/ports/preferences-store";
+// The saved theme choice (preferences, ADR 0012).
+export { THEME_CHOICES, ThemeChoice } from "@/application/ports/preferences-store";
 import { ReferenceSchema } from "@/domain/schemas";
 
 export const TextSpanSchema = Schema.Struct({ start: Schema.Number, end: Schema.Number });
