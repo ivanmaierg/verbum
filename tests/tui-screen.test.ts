@@ -859,11 +859,13 @@ describe("palette (INDEX)", () => {
         yield* frameWith(app, "References");
         yield* app.pressArrow("down");
         yield* app.pressEnter;
-        // The stub API has no 1 John: the frieze names it and the HUD says so.
-        return yield* frameWith(app, "I IOANNIS · III");
+        // The stub API has no 1 John: John 3 stays on screen, and the HUD
+        // names the chapter that could not be opened.
+        return yield* frameWith(app, "1 John 3 is not in Berean Standard Bible");
       }),
     );
-    expect(frame).toContain("1JN·03");
+    expect(frame).toContain("IOANNES · III");
+    expect(frame).not.toContain("I IOANNIS");
   });
 
   it("the Switch translation command opens the translation picker over the chapter", async () => {

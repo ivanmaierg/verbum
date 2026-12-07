@@ -189,3 +189,36 @@ describe("opening and closing the keys view with keys", () => {
     }
   });
 });
+
+// Seen after PR #53: q quit verbum while the reader typed a query. The rows
+// of the keys view say where q quits, and the keys do what the rows say.
+describe("q where the reader types", () => {
+  const qRow = (context: KeyContext) => KEYMAP[context].find((b) => b.handlers?.q !== undefined);
+  const emptyWelcome = initialReaderState;
+  const typedPalette = readerReducer(palette, { type: "QueryTyped", query: "e" });
+
+  it("the keys view says q quits while nothing is typed, in the palette and on the welcome screen", () => {
+    expect(qRow("palette")).toMatchObject({ label: "q", description: "quit, when nothing is typed" });
+    expect(qRow("welcome")).toMatchObject({ label: "q", description: "quit, when nothing is typed" });
+    expect(qRow("reading")).toMatchObject({ label: "q", description: "quit" });
+  });
+
+  it("palette: q quits an empty input; with text it is a letter for the input", () => {
+    expect(messageForKey("reader", palette, "q", { sequence: "q" })).toEqual({ _tag: "RequestedQuit" });
+    expect(messageForKey("reader", typedPalette, "q", { sequence: "q" })).toBeUndefined();
+  });
+
+  it("welcome: q quits an empty prompt; with text it is typed", () => {
+    expect(messageForKey("welcome", emptyWelcome, "q", { sequence: "q" })).toEqual({ _tag: "RequestedQuit" });
+    expect(press("welcome", "q")).toEqual(
+      expect.objectContaining({ _tag: "DispatchedReaderAction", action: { type: "QueryTyped", query: "johnq" } }),
+    );
+  });
+
+  it("chapter grid and translation picker: no q row, and q is a letter", () => {
+    expect(qRow("chapter-grid")).toBeUndefined();
+    expect(qRow("translations")).toBeUndefined();
+    expect(press("chapter-grid", "q")).toBeUndefined();
+    expect(press("translations", "q")).toBeUndefined();
+  });
+});

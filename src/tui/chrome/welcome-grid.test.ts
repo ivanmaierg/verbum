@@ -69,8 +69,11 @@ describe("welcomeContent at the mock's size (76x22)", () => {
     expect(styleAt(grid, 15, "▌")).toBe("signal");
   });
 
-  it("names what Enter does, and the other keys", () => {
-    expect(textOf(grid[17]!).trim()).toBe("↵ open John 3   ·   / palette   ·   q quit");
+  // q quits only an empty prompt; once something is typed, q is a letter.
+  it("names what Enter does, and the other keys; q quit only while nothing is typed", () => {
+    expect(textOf(grid[17]!).trim()).toBe("↵ open John 3   ·   / palette");
+    const empty = welcomeContent(input({ query: "", enterHint: "open" }));
+    expect(textOf(empty[17]!).trim()).toBe("↵ open   ·   / palette   ·   q quit");
     expect(styleAt(grid, 17, "↵")).toBe("signal");
     expect(styleAt(grid, 17, "open")).toBe("dim");
   });
@@ -100,8 +103,8 @@ describe("welcomeContent in other terminals", () => {
   });
 
   it("shortens the keys when the long hint does not fit", () => {
-    const grid = welcomeContent(input({ width: 60, rows: 20, enterHint: "open 2 Thessalonians 3:16, and more" }));
-    expect(textOf(grid[17]!).trim()).toBe("↵ open   ·   / palette   ·   q quit");
+    const grid = welcomeContent(input({ width: 60, rows: 20, enterHint: "open 2 Thessalonians 3:16, and much more besides" }));
+    expect(textOf(grid[17]!).trim()).toBe("↵ open   ·   / palette");
   });
 
   it("uses the plain glyphs when asked", () => {

@@ -76,11 +76,40 @@ describe("messageForKey", () => {
     });
   });
 
-  it("q (or Q) quits in every reader state, the palette included", () => {
-    for (const state of [awaitingBook, awaitingChapter, loading, loaded, picking]) {
+  it("q (or Q) quits while reading, loading, in the verse grid, and in an empty palette", () => {
+    for (const state of [awaitingBook, loading, loaded, picking]) {
       expect(messageForKey("reader", state, "q")).toEqual({ _tag: "RequestedQuit" });
       expect(messageForKey("reader", state, "Q")).toEqual({ _tag: "RequestedQuit" });
     }
+  });
+
+  // Seen after PR #53: q quit verbum while the reader typed a query.
+  describe("q where the reader types: a letter once something is typed", () => {
+    const typed = (state: ReaderState, query: string): ReaderState => ({ ...(state as Extract<ReaderState, { kind: "awaiting" }>), query });
+    const queryTyped = (query: string) => AppMessage.DispatchedReaderAction({ action: { type: "QueryTyped", query } });
+
+    it("palette: with text in the input, q (or Q) goes to the input", () => {
+      expect(messageForKey("reader", typed(awaitingBook, "e"), "q", { sequence: "q" })).toBeUndefined();
+      expect(messageForKey("reader", typed(awaitingBook, "e"), "Q", { sequence: "Q" })).toBeUndefined();
+      expect(messageForKey("reader", typed(awaitingBook, " "), "q", { sequence: "q" })).toBeUndefined();
+    });
+
+    it("chapter grid: the input holds the book name, so q goes to the input", () => {
+      expect(messageForKey("reader", typed(awaitingChapter, "John "), "q", { sequence: "q" })).toBeUndefined();
+    });
+
+    it("welcome: with a typed prompt, q (or Q) is a character of the reference", () => {
+      const john = typed(awaitingBook, "john");
+      expect(messageForKey("welcome", john, "q", { sequence: "q" })).toEqual(queryTyped("johnq"));
+      expect(messageForKey("welcome", john, "Q", { sequence: "Q" })).toEqual(queryTyped("johnQ"));
+      expect(messageForKey("welcome", awaitingBook, "Q", { sequence: "Q" })).toEqual({ _tag: "RequestedQuit" });
+    });
+
+    it("Ctrl+C is never ours, typed or not: the host quits", () => {
+      for (const [screen, state] of [["reader", typed(awaitingBook, "e")], ["reader", awaitingBook], ["welcome", typed(awaitingBook, "e")], ["welcome", awaitingBook]] as const) {
+        expect(messageForKey(screen, state, "c", { ctrl: true, sequence: "\u0003" })).toBeUndefined();
+      }
+    });
   });
 
   it("palette, book phase: ↑ ↓ Tab move and accept suggestions; letters go to the input", () => {
@@ -159,6 +188,9 @@ describe("messageForKey", () => {
     expect(messageForKey("reader", picking, "up")).toEqual(action("TranslationPickerMovedUp"));
     expect(messageForKey("reader", picking, "down")).toEqual(action("TranslationPickerMovedDown"));
     expect(messageForKey("reader", picking, "q")).toBeUndefined();
+    // q is a letter with an empty filter too: a filter can start with it.
+    const filtered: ReaderState = { ...picking, translationPicker: { ...(picking as Extract<ReaderState, { kind: "loaded" }>).translationPicker!, query: "e" } };
+    expect(messageForKey("reader", filtered, "q")).toBeUndefined();
     expect(messageForKey("reader", picking, "n")).toBeUndefined();
     expect(messageForKey("reader", picking, "return")).toBeUndefined();
   });

@@ -4,7 +4,7 @@
 // "IOANNES · XXII", a chapter that does not exist.
 
 import { describe, it, expect } from "bun:test";
-import { readerReducer } from "@/tui/reader/reader-reducer";
+import { initialReaderState, readerReducer } from "@/tui/reader/reader-reducer";
 import type { ReaderAction, ReaderState } from "@/tui/reader/reader-reducer";
 import type { Passage } from "@/domain/passage";
 import type { Reference } from "@/domain/reference";
@@ -96,5 +96,52 @@ describe("a chapter that cannot be loaded keeps the chapter on screen", () => {
     const cold: ReaderState = { kind: "loading", ref: ref("JHN", 3), intent: "view", translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
     const next = run(cold, { type: "FetchFailed", ref: ref("JHN", 3), reason: { _tag: "NetworkError", message: "x" } });
     expect(next).toMatchObject({ kind: "network-error", ref: { chapter: 3 }, reason: { _tag: "NetworkError" } });
+  });
+});
+
+// Seen after PR #53: a chapter opened from the palette loaded on a blank
+// page. The rule of n and p holds for the palette too: the chapter on screen
+// stays behind the load.
+describe("a load from the palette keeps the chapter on screen", () => {
+  const john3 = reading("JHN", 3, 1);
+  const palette = run(john3, { type: "PaletteReopened" });
+  const typed = (query: string) => ({ type: "QueryTyped", query }) as const;
+  // The chapter grid of John, over John 3.
+  const grid = run(palette, typed("john"), { type: "QuerySubmitted" }, typed("John 4"));
+
+  it("Enter on a reference", () => {
+    const loading = run(palette, typed("john 4"), { type: "QuerySubmitted" });
+    expect(loading).toMatchObject({ kind: "loading", ref: { book: "JHN", chapter: 4 }, intent: "view", returnTo: john3 });
+  });
+
+  it("Enter on a reference with a verse, typed in the chapter grid", () => {
+    const loading = run(grid, typed("John 4:5"), { type: "QuerySubmitted" });
+    expect(loading).toMatchObject({ kind: "loading", ref: { chapter: 4, verses: { start: 5 } }, intent: "view", returnTo: john3 });
+  });
+
+  it("Enter, Tab or a click on a chapter of the grid", () => {
+    expect(grid).toMatchObject({ kind: "awaiting", phase: "chapter", selectedIndex: 3 });
+    for (const action of [{ type: "QuerySubmitted" }, { type: "SuggestionAccepted" }, { type: "ChapterChosen" }] as const) {
+      expect(run(grid, action)).toMatchObject({ kind: "loading", ref: { chapter: 4 }, intent: "pick-verse", returnTo: john3 });
+    }
+  });
+
+  it("the chapter it left has no notice and no picker", () => {
+    const noticed = { ...john3, notice: "last chapter reached" };
+    const loading = run(noticed, { type: "PaletteReopened" }, typed("john 4"), { type: "QuerySubmitted" });
+    expect(loading).toMatchObject({ kind: "loading", returnTo: john3 });
+    expect(loading.kind === "loading" && loading.returnTo !== undefined && "notice" in loading.returnTo).toBe(false);
+  });
+
+  it("a load that fails returns to the chapter, with a notice", () => {
+    const loading = run(palette, typed("john 4"), { type: "QuerySubmitted" });
+    const next = run(loading, { type: "FetchFailed", ref: ref("JHN", 4), reason: { _tag: "NetworkError", message: "x" } });
+    expect(next).toEqual({ ...john3, notice: "could not load John 4: network unreachable" });
+  });
+
+  it("with no chapter behind the palette (the welcome screen), nothing stays behind the load", () => {
+    const cold = run(initialReaderState, typed("john 4"), { type: "QuerySubmitted" });
+    expect(cold).toMatchObject({ kind: "loading", ref: { chapter: 4 } });
+    expect("returnTo" in cold).toBe(false);
   });
 });

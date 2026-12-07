@@ -29,7 +29,8 @@ export function hintsFor(state: ReaderState, glyphs: Glyphs = GLYPHS.rich): stri
       "Enter open",
       // Escape returns to the view the palette opened over, when there is one.
       ...(state.returnTo !== undefined ? ["Esc close"] : []),
-      "q quit",
+      // q quits only while nothing is typed; then it is a letter (keymap.ts).
+      ...(state.query === "" ? ["q quit"] : []),
     ];
   }
   if (state.kind === "loading") {
