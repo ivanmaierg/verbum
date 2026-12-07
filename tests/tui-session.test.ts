@@ -1,9 +1,13 @@
 // Why: Ivan's answers (2026-12-06), end to end on OpenTUI's test renderer:
 //   - reopen where the reader left off (last translation + position);
 //   - keep the current chapter visible and dimmed while the next one loads.
+// No test here waits a fixed time: a test waits for the frame or the saved
+// value it needs, and the load tests move a test clock themselves. A busy
+// machine makes them slower, not wrong.
 
 import { describe, it, expect } from "bun:test";
-import { Deferred, Effect, Layer } from "effect";
+import { Deferred, Duration, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
 import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession, RememberTheme } from "@/tui/app/fetch-chapter";
@@ -17,6 +21,7 @@ import { join } from "node:path";
 import { makeTranslationId } from "@/domain/translations";
 import { stubRepositoryLayer, verbumOver, noCacheLayer } from "@/testing/stub-layers";
 import { SPINNER_FRAMES } from "@/cli/loading";
+import { LOAD_TICK_MS } from "@/tui/chrome/loading";
 
 const chapterText = (chapter: number) => `Chapter ${chapter} first verse text`;
 
@@ -37,15 +42,33 @@ const repoWith = (hold?: { chapter: number; gate: Deferred.Deferred<void> }) =>
 
 const commands = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer);
 
+// A pause in real time, outside Effect's clock: the load tests replace that
+// clock with a test clock, which moves only when a test moves it.
+const pause = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+
 const frameWith = (app: { render: Effect.Effect<string> }, text: string) =>
   Effect.gen(function* () {
     for (let i = 0; i < 200; i++) {
       const frame = yield* app.render;
       if (frame.includes(text)) return frame;
-      yield* Effect.sleep("20 millis");
+      yield* pause;
     }
     const last = yield* app.render;
     throw new Error(`timed out waiting for "${text}" in the frame:\n${last}`);
+  });
+
+// advanceUntil — moves the test clock one load frame (LOAD_TICK_MS) at a time
+// until the frame shows `text`. The app's load clock (chrome/loading.ts) then
+// counts only the time the test gives it.
+const advanceUntil = (app: { render: Effect.Effect<string> }, text: string) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 40; i++) {
+      const frame = yield* app.render;
+      if (frame.includes(text)) return frame;
+      yield* TestClock.adjust(Duration.millis(LOAD_TICK_MS));
+    }
+    const last = yield* app.render;
+    throw new Error(`the clock moved 40 frames and the frame has no "${text}":\n${last}`);
   });
 
 const kjvJohn3v2: Session = {
@@ -79,9 +102,13 @@ describe("TUI session (Ivan, option B)", () => {
         yield* app.pressEnter;
         yield* frameWith(app, chapterText(3));
         yield* app.pressArrow("down");
-        yield* app.settle;
-        yield* Effect.sleep("50 millis");
+        // The save runs after the key: wait until the store has verse 2.
         const verbum = yield* Verbum;
+        for (let i = 0; i < 200; i++) {
+          const session = yield* verbum.lastSession;
+          if (session?.ref.verses.start === 2) return session;
+          yield* pause;
+        }
         return yield* verbum.lastSession;
       }).pipe(
         Effect.scoped,
@@ -158,6 +185,9 @@ describe("TUI over a real preferences.json", () => {
 });
 
 describe("TUI loading (keep the chapter visible; show the load only after about 150 ms)", () => {
+  // The app runs on a test clock: the load lasts exactly the time the test
+  // gives it. The clock warns only after a minute without a move (the
+  // prefetch of a held chapter sleeps on it too).
   const loadChapter4 = (motion: boolean) =>
     Effect.runPromise(
       Effect.gen(function* () {
@@ -168,25 +198,27 @@ describe("TUI loading (keep the chapter visible; show the load only after about 
           yield* app.pressEnter;
           const before = yield* frameWith(app, chapterText(3));
           yield* app.pressKey("n"); // chapter 4 waits at the gate
-          yield* Effect.sleep("40 millis");
+          // The clock has not moved: the load has lasted less than 150 ms.
           const early = yield* app.render;
-          const visible = yield* frameWith(app, "loading chapter 4");
+          const visible = yield* advanceUntil(app, "loading chapter 4");
           const dimSpans = app.setup.captureSpans().lines.flatMap((line) => line.spans);
           yield* Deferred.succeed(gate, undefined);
+          // The clock stands still: the chapter must be drawn without it.
           const landed = yield* frameWith(app, chapterText(4));
-          yield* Effect.sleep("600 millis");
-          const settled = yield* app.render;
+          // The joined manicules leave as the clock moves on.
+          const settled = yield* advanceUntil(app, "E V A N G E L I V M");
           return { before, early, visible, dimSpans, landed, settled };
         }).pipe(
           Effect.scoped,
           Effect.provide(commands.pipe(Layer.provide(verbumOver(repoWith({ chapter: 4, gate }))))),
+          Effect.provide(TestClock.layer({ warningDelay: "1 minute" })),
         );
       }),
     );
 
   it("a load shorter than about 150 ms changes nothing on screen", async () => {
     const result = await loadChapter4(true);
-    // 40 ms after `n`: the same screen as before the key.
+    // Right after `n`, with no time gone: the same screen as before the key.
     expect(result.early).toBe(result.before);
   });
 
