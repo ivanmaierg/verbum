@@ -3,7 +3,7 @@
 // which the session function builds itself.
 //
 // Not run on a real sandbox yet (no Vercel account). The requirements marked
-// "Part 2" in docs/demo-security.md need one.
+// "At deploy" in docs/demo-security.md need one.
 
 import {
   BRIDGE_PATH,
