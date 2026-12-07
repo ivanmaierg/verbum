@@ -1,0 +1,41 @@
+# Dependency updates: weekly, grouped, few open pull requests at a time.
+# Security updates for known advisories are on in the repository settings.
+# Commit messages follow Conventional Commits ("chore(deps): bump ..."), as the
+# Hooks check requires.
+version: 2
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      root:
+        patterns: ["*"]
+
+  - package-ecosystem: "bun"
+    directory: "/demo"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      demo:
+        patterns: ["*"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    groups:
+      actions:
+        patterns: ["*"]
