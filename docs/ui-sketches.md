@@ -2,7 +2,7 @@
 
 Visual design for the TUI: the tokens, the screens as they are built, and the rules that keep every screen consistent. This doc complements [user-flow.md](user-flow.md), which says *what* views exist and *how* they connect.
 
-The decision behind this design is [ADR 0012](decisions/0012-visual-identity-shell-and-ghost.md). The approved mock is [design/shell-ghost-mock.html](design/shell-ghost-mock.html): open it in a browser to see the six screens in both themes. Real captures of the binary, per phase, are in [design/captures/](design/captures/).
+The decision behind this design is [ADR 0012](decisions/0012-visual-identity-shell-and-ghost.md). The approved mock is [design/shell-ghost-mock.html](design/shell-ghost-mock.html): open it in a browser to see the six screens in Fresco and Incunable. Real captures of the binary, per phase, are in [design/captures/](design/captures/).
 
 ## The rule: Shell and Ghost
 
@@ -17,22 +17,30 @@ Three things never change:
 
 ## Style legend
 
-Two themes share one token set. **Fresco** is for a dark terminal, **Incunable** for a light one. verbum asks the terminal which it is. `VERBUM_THEME=fresco|incunable` overrides the answer.
+Three themes share one token set:
 
-| Token | Fresco | Incunable | Use | Example |
-|---|---|---|---|---|
-| `text` | terminal default | terminal default | what a person reads | verse text, the typed query, list rows |
-| `stone` | `#a08e72` | `#857052` | rules and frames | `═══`, `───`, `╔══╗`, the genre in the frieze |
-| `dim` | `#978c7a` | `#6f634a` | hints and labels | key hints, section headers, the page behind an overlay |
-| `gold` | `#d9b24c` | `#7d5a0c` | identity | `VM` of the wordmark, `IOANNES · III`, `★`, verse numbers (dimmed) |
-| `lapis` | `#8eaaf5` | `#2a4b9b` | the translation | `Berean Standard Bible`, `BSB`, a command to type |
-| `rubric` | `#e59a80` | `#a8321e` | red letter | the words of Jesus, only when the option is on |
-| `signal` | `#5fe8d2` | `#00665f` | the ghost | `☞`, the focused verse number, `JHN·03·016`, the selected row, `▸` |
-| `amber` | `#f2a93b` | `#8f5100` | warnings | `⚠`, `○ net`, a notice in the HUD |
+- **terminal** (the default) takes every accent from the terminal's own 16 colors. verbum then looks like the user's terminal theme (Solarized, Gruvbox or a custom one).
+- **Fresco** is verbum's palette for a dark terminal.
+- **Incunable** is verbum's palette for a light terminal.
 
-Every text color is 4.2:1 or better on the backgrounds tested. The tokens are in `src/tui/theme/theme.ts`.
+A fourth choice, **auto**, is Fresco or Incunable: verbum asks the terminal whether it is dark or light. `VERBUM_THEME=terminal|fresco|incunable|auto` chooses the theme, and it wins. If not, the saved choice applies. The palette commands `Theme terminal`, `Theme Fresco`, `Theme Incunable` and `Theme auto` switch the theme at once and save the choice in `preferences.json`.
 
-**With fewer colors.** A 256-color terminal gets the nearest palette slot. A 16-color terminal gets slots 0-15. With `NO_COLOR`, there is no color at all: `stone` and `dim` are DIM, `gold`, `signal` and `amber` are BOLD, `rubric` is ITALIC, and the selected row is inverse video.
+| Token | terminal | Fresco | Incunable | Use | Example |
+|---|---|---|---|---|---|
+| `text` | terminal default | terminal default | terminal default | what a person reads | verse text, the typed query, list rows |
+| `stone` | text, DIM | `#a08e72` | `#857052` | rules and frames | `═══`, `───`, `╔══╗`, the genre in the frieze |
+| `dim` | text, DIM | `#978c7a` | `#6f634a` | hints and labels | key hints, section headers, the page behind an overlay |
+| `gold` | slot 3 (yellow) | `#d9b24c` | `#7d5a0c` | identity | `VM` of the wordmark, `IOANNES · III`, `★`, verse numbers (dimmed) |
+| `lapis` | slot 4 (blue) | `#8eaaf5` | `#2a4b9b` | the translation | `Berean Standard Bible`, `BSB`, a command to type |
+| `rubric` | slot 1 (red) | `#e59a80` | `#a8321e` | red letter | the words of Jesus, only when the option is on |
+| `signal` | slot 6 (cyan) | `#5fe8d2` | `#00665f` | the ghost | `☞`, the focused verse number, `JHN·03·016`, the selected row, `▸` |
+| `amber` | slot 5 (magenta) | `#f2a93b` | `#8f5100` | warnings | `⚠`, `○ net`, a notice in the HUD |
+
+In Fresco and Incunable, every text color is 4.2:1 or better on the backgrounds tested. The terminal theme has no hex value: the terminal's palette decides each color. The tokens are in `src/tui/theme/theme.ts`.
+
+**The selected row.** Fresco and Incunable put the signal color behind text in the ground color the theme was measured on. The terminal theme uses reverse video over the signal slot: the terminal draws its signal color behind text in its own background color, on any palette.
+
+**With fewer colors.** The terminal theme is the same at every color depth. In Fresco and Incunable, a 256-color terminal gets the nearest palette slot, and a 16-color terminal gets slots 0-15. With `NO_COLOR`, there is no color at all, in every theme: `stone` and `dim` are DIM, `gold`, `signal` and `amber` are BOLD, `rubric` is ITALIC, and the selected row is inverse video.
 
 **Glyphs.** `☞ ☜ ★ ✦ ⇥ ⚠ ◆ ◇ ○`. Each has a fallback: `VERBUM_GLYPHS=plain` gives `▶ ◀ * + Tab ! # = o`.
 
@@ -226,10 +234,11 @@ The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a shor
 |---|---|---|
 | References | The query as typed, when it parses, then the same chapter and verse in the other books that match | Opens the reference |
 | Books | The matching books, with their chapter count | Opens the book's chapter grid (below) |
-| Commands | `Switch translation`, `Red letter`, `Show keybindings`, `Quit` | Runs the command |
+| Commands | `Switch translation`, `Red letter`, `Theme terminal`, `Theme Fresco`, `Theme Incunable`, `Theme auto`, `Show keybindings`, `Quit` | Runs the command |
 
 - `Show keybindings` opens the keys view (`CLAVES`, below).
-- The selected row is the `signal` color behind the text. The top row is selected as the reader types. An empty query selects nothing.
+- A `Theme` command switches the theme at once and saves the choice. Its detail says what the theme is for: `the terminal's colors`, `for a dark terminal`, `for a light terminal`, `Fresco or Incunable`.
+- The selected row is the `signal` color behind the text (reverse video in the terminal theme). The top row is selected as the reader types. An empty query selects nothing.
 - Tab completes the selected row: a book opens its chapter grid, a reference becomes the query.
 - Section headers are `dim`. The keys of the footer are `signal`, their words `dim`.
 - A query that does not parse shows `⚠ couldn't parse "…"` under the prompt (`⚠` in `amber`). The palette stays open.
