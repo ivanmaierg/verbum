@@ -1,0 +1,9 @@
+#!/bin/sh
+# verbum pre-push hook: refs, private data, commit messages and secrets of the pushed commits; the typecheck and the tests.
+# Installed by `bun run hooks:install`; see CONTRIBUTING.md.
+if ! command -v bun > /dev/null 2>&1; then
+  echo "verbum hooks: pre-push failed: bun is not on the PATH." >&2
+  echo "Fix: install Bun (https://bun.sh) or add it to the PATH of your git client." >&2
+  exit 1
+fi
+exec bun "$(dirname "$0")/check.ts" pre-push "$1" "$2"

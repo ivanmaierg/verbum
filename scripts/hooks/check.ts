@@ -1,0 +1,373 @@
+// The checks behind the git hooks and the CI job. One entry point:
+//
+//   bun scripts/hooks/check.ts pre-commit
+//   bun scripts/hooks/check.ts commit-msg <message file>
+//   bun scripts/hooks/check.ts pre-push <remote name> <remote url>   (refs on stdin)
+//   bun scripts/hooks/check.ts ci                                     (range from the environment)
+//
+// Nothing here asks a question: agents run the hooks. A failure says what
+// failed and how to fix it, and exits 1. No matched text is printed (CI logs
+// of a public repository are public), only the file, the line and the rule.
+
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import {
+  addedLines,
+  blockedPath,
+  cleanMessage,
+  commitMessageProblem,
+  LINE_RULES,
+  localRules,
+  messageFindings,
+  privateFindings,
+  refProblem,
+  termRules,
+  type Finding,
+  type LineRule,
+} from "./rules";
+
+const ZERO = /^0+$/;
+const MAX_TREE_FILE = 2 * 1024 * 1024;
+
+class HookFailure extends Error {
+  constructor(
+    readonly what: string,
+    readonly details: ReadonlyArray<string>,
+    readonly fix: string,
+  ) {
+    super(what);
+  }
+}
+
+interface Run {
+  readonly code: number;
+  readonly out: string;
+  readonly err: string;
+}
+
+// The environment without the variables git sets for a hook (GIT_DIR,
+// GIT_INDEX_FILE, ...): a test that makes its own repository must not reach
+// this one through them.
+export function withoutGitVariables(env: NodeJS.ProcessEnv): Record<string, string> {
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && !k.startsWith("GIT_")) clean[k] = v;
+  return clean;
+}
+
+function run(cmd: ReadonlyArray<string>, options: { cwd?: string; stdin?: string; env?: Record<string, string> } = {}): Run {
+  const proc = Bun.spawnSync([...cmd], {
+    cwd: options.cwd ?? process.cwd(),
+    env: options.env ?? withoutUndefined(process.env),
+    stdin: options.stdin === undefined ? "ignore" : new TextEncoder().encode(options.stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return { code: proc.exitCode ?? 1, out: proc.stdout.toString(), err: proc.stderr.toString() };
+}
+
+function withoutUndefined(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (v !== undefined) out[k] = v;
+  return out;
+}
+
+function git(...args: string[]): string {
+  const r = run(["git", ...args]);
+  if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.err.trim()}`);
+  return r.out;
+}
+
+const root = (): string => git("rev-parse", "--show-toplevel").trim();
+const commonDir = (): string => git("rev-parse", "--path-format=absolute", "--git-common-dir").trim();
+
+// ── Tools ──────────────────────────────────────────────────────────────────
+
+// The pinned gitleaks version lives in install.sh, next to its checksums.
+export function pinnedGitleaksVersion(installScript: string): string {
+  const m = /^GITLEAKS_VERSION="([0-9.]+)"$/m.exec(installScript);
+  if (m === null) throw new Error("install.sh has no GITLEAKS_VERSION line");
+  return m[1]!;
+}
+
+// The gitleaks to use: $VERBUM_GITLEAKS, the copy install.sh put in the git
+// folder, or one on the PATH; each only when it is the pinned version.
+export function gitleaks(): string {
+  const version = pinnedGitleaksVersion(readFileSync(join(import.meta.dir, "install.sh"), "utf8"));
+  const override = process.env.VERBUM_GITLEAKS;
+  const installed = join(commonDir(), "verbum-tools", `gitleaks-${version}`, "gitleaks");
+  // install.sh checked the copy it installed; asking it for its version
+  // costs half a second on every commit.
+  if ((override === undefined || override === "") && existsSync(installed)) return installed;
+  const candidates = [override, Bun.which("gitleaks") ?? undefined].filter(
+    (c): c is string => c !== undefined && c !== "" && existsSync(c),
+  );
+  for (const bin of candidates) {
+    if (run([bin, "version"]).out.trim() === version) return bin;
+  }
+  throw new HookFailure(
+    `gitleaks ${version} is not installed`,
+    [],
+    "run `bun run hooks:install` (it downloads the pinned gitleaks and checks its checksum)",
+  );
+}
+
+// ── Checks ─────────────────────────────────────────────────────────────────
+
+// The private words of this machine and of CI, which never live in the
+// repository: the owner's terms file, this clone's patterns, a CI setting.
+export function extraRules(): LineRule[] {
+  const rules: LineRule[] = [];
+  const terms = join(homedir(), ".config", "repo-security", "private-terms.txt");
+  if (existsSync(terms)) rules.push(...termRules(readFileSync(terms, "utf8"), "~/.config/repo-security/private-terms.txt"));
+  const file = join(commonDir(), "info", "private-patterns");
+  if (existsSync(file)) rules.push(...localRules(readFileSync(file, "utf8"), ".git/info/private-patterns"));
+  const setting = process.env.VERBUM_PRIVATE_PATTERNS;
+  if (setting !== undefined && setting.trim() !== "") rules.push(...localRules(setting, "VERBUM_PRIVATE_PATTERNS"));
+  return rules;
+}
+
+const describe = (f: Finding, commit?: string): string =>
+  `${commit === undefined ? "" : `${commit.slice(0, 8)} `}${f.path}${f.line > 0 ? `:${f.line}` : ""}: ${f.rule}`;
+
+function checkPrivateStaged(): void {
+  const diff = git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR");
+  const findings = privateFindings(addedLines(diff), extraRules());
+  if (findings.length > 0) {
+    throw new HookFailure(
+      "private data in the staged changes",
+      findings.map((f) => describe(f)),
+      "remove it from the file (or unstage the file: git restore --staged <file>), then commit again",
+    );
+  }
+}
+
+// The commits that a range adds, oldest first, without merge commits.
+function commits(revs: ReadonlyArray<string>): string[] {
+  const out = git("rev-list", "--reverse", "--no-merges", ...revs).trim();
+  return out === "" ? [] : out.split("\n");
+}
+
+function checkPrivateCommits(list: ReadonlyArray<string>): void {
+  const extra = extraRules();
+  const lines: string[] = [];
+  for (const sha of list) {
+    const diff = git("show", "--format=", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", sha);
+    for (const f of privateFindings(addedLines(diff), extra)) lines.push(describe(f, sha));
+  }
+  if (lines.length > 0) {
+    throw new HookFailure(
+      "private data in the commits",
+      lines,
+      "remove it in a new commit is not enough: it stays in history. Rewrite the unpushed commits (git rebase -i, git commit --amend), then try again",
+    );
+  }
+}
+
+function checkMessages(list: ReadonlyArray<string>): void {
+  const rules = [...LINE_RULES, ...extraRules()];
+  const lines: string[] = [];
+  const privateLines: string[] = [];
+  for (const sha of list) {
+    const message = git("log", "-1", "--format=%B", sha);
+    const problem = commitMessageProblem(message);
+    if (problem !== null) lines.push(`${sha.slice(0, 8)}: ${problem}`);
+    for (const f of messageFindings(message, rules)) privateLines.push(`${sha.slice(0, 8)} message ${f}`);
+  }
+  if (privateLines.length > 0) {
+    throw new HookFailure(
+      "private data in commit messages",
+      privateLines,
+      "reword them (git commit --amend, or git rebase -i with reword), then try again",
+    );
+  }
+  if (lines.length > 0) {
+    throw new HookFailure(
+      "commit messages that do not follow Conventional Commits",
+      lines,
+      "reword them (git commit --amend, or git rebase -i with reword); see CONTRIBUTING.md",
+    );
+  }
+}
+
+function scanSecrets(args: ReadonlyArray<string>): void {
+  const r = run([gitleaks(), ...args, "--redact", "--no-banner", "--verbose", "--exit-code", "1"], { cwd: root() });
+  if (r.code !== 0) {
+    const details = (r.out + r.err)
+      .split("\n")
+      .filter((l) => /^(Finding|Secret|RuleID|File|Line|Commit|Fingerprint):|leaks found|ERR|error/i.test(l.trim()))
+      .map((l) => l.trim());
+    throw new HookFailure(
+      "possible secret found by gitleaks (values are redacted)",
+      details,
+      "remove the secret and rotate it if it is real. For a false positive, add the fingerprint to .gitleaksignore in a reviewed change",
+    );
+  }
+}
+
+// Every tracked text file at HEAD: the private rules and the file names.
+function checkTree(): void {
+  const top = root();
+  const extra = extraRules();
+  const rules = [...LINE_RULES, ...extra];
+  const lines: string[] = [];
+  for (const path of git("ls-files", "-z").split("\0").filter((p) => p !== "")) {
+    const blocked = blockedPath(path);
+    if (blocked !== null) lines.push(`${path}: ${blocked}`);
+    const full = join(top, path);
+    if (!existsSync(full)) continue;
+    const bytes = readFileSync(full);
+    if (bytes.length > MAX_TREE_FILE || bytes.includes(0)) continue;
+    bytes
+      .toString("utf8")
+      .split("\n")
+      .forEach((text, i) => {
+        for (const r of rules) if (r.test(text)) lines.push(`${path}:${i + 1}: ${r.rule}`);
+      });
+  }
+  if (lines.length > 0) {
+    throw new HookFailure("private data in the tracked files", lines, "remove it in a pull request");
+  }
+}
+
+// ── Tests run by pre-push ──────────────────────────────────────────────────
+
+function step(label: string, cmd: ReadonlyArray<string>, cwd: string, fix: string): void {
+  process.stdout.write(`verbum hooks: ${label} …\n`);
+  const r = run(cmd, { cwd, env: withoutGitVariables(process.env) });
+  if (r.code !== 0) {
+    const tail = (r.out + r.err).trimEnd().split("\n").slice(-40);
+    throw new HookFailure(`${label} failed`, tail, fix);
+  }
+}
+
+function changedPaths(list: ReadonlyArray<string>): Set<string> {
+  const paths = new Set<string>();
+  for (const sha of list) {
+    for (const p of git("show", "--format=", "--name-only", sha).split("\n")) if (p !== "") paths.add(p);
+  }
+  return paths;
+}
+
+function runTests(list: ReadonlyArray<string>): void {
+  const top = root();
+  const paths = changedPaths(list);
+  const touches = (prefix: string) => [...paths].some((p) => p.startsWith(prefix));
+  step("typecheck", ["bun", "run", "typecheck"], top, "fix the type errors above, then push again");
+  step("tests", ["bun", "run", "test"], top, "fix the failing tests above, then push again");
+  if (touches("demo/")) {
+    if (!existsSync(join(top, "demo", "node_modules"))) {
+      throw new HookFailure("the demo has no dependencies installed", [], "run `bun install` in demo/, then push again");
+    }
+    step("demo typecheck", ["bun", "run", "typecheck"], join(top, "demo"), "fix the type errors above, then push again");
+    step("demo tests", ["bun", "run", "test"], join(top, "demo"), "fix the failing tests above, then push again");
+  }
+  if (touches("scripts/hooks/")) {
+    step("hook tests", ["bun", "test", "./scripts/hooks"], top, "fix the failing tests above, then push again");
+  }
+}
+
+// ── Commands ───────────────────────────────────────────────────────────────
+
+function preCommit(): void {
+  checkPrivateStaged();
+  scanSecrets(["git", "--pre-commit", "--staged"]);
+}
+
+function commitMsg(file: string | undefined): void {
+  if (file === undefined) throw new HookFailure("commit-msg needs the message file", [], "run it from git");
+  const raw = readFileSync(file, "utf8");
+  const found = messageFindings(cleanMessage(raw), [...LINE_RULES, ...extraRules()]);
+  if (found.length > 0) {
+    throw new HookFailure(
+      "private data in the commit message",
+      found,
+      "remove it from the message and commit again. Your message is kept in .git/COMMIT_EDITMSG",
+    );
+  }
+  const problem = commitMessageProblem(raw);
+  if (problem !== null) {
+    throw new HookFailure(
+      `the commit message does not follow Conventional Commits: ${problem}`,
+      [],
+      `write "type(scope): description", with type one of feat, fix, docs, test, refactor, perf, style, build, ci, chore, revert; see CONTRIBUTING.md. Your message is kept in .git/COMMIT_EDITMSG`,
+    );
+  }
+}
+
+// stdin: one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
+async function prePush(remote: string | undefined): Promise<void> {
+  const input = await Bun.stdin.text();
+  const all: string[] = [];
+  const revSets: string[][] = [];
+  for (const line of input.split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length !== 4) continue;
+    const [, localSha, remoteRef, remoteSha] = parts as [string, string, string, string];
+    if (ZERO.test(localSha)) continue; // a deletion
+    const problem = refProblem(remoteRef);
+    if (problem !== null) {
+      throw new HookFailure("this push updates a ref that must stay local", [problem], "push a branch or a tag (git push origin <branch>)");
+    }
+    const known = !ZERO.test(remoteSha) && run(["git", "cat-file", "-e", `${remoteSha}^{commit}`]).code === 0;
+    const revs = known ? [`${remoteSha}..${localSha}`] : [localSha, "--not", `--remotes=${remote ?? "origin"}`];
+    revSets.push(revs);
+    for (const sha of commits(revs)) if (!all.includes(sha)) all.push(sha);
+  }
+  if (all.length === 0) return;
+  checkPrivateCommits(all);
+  checkMessages(all);
+  for (const revs of revSets) scanSecrets(["git", `--log-opts=${revs.join(" ")}`]);
+  runTests(all);
+}
+
+// CI: VERBUM_CI_EVENT is the GitHub event name; VERBUM_CI_BASE and
+// VERBUM_CI_HEAD bound the commits of a pull request or a push.
+function ci(): void {
+  const event = process.env.VERBUM_CI_EVENT ?? "";
+  const base = process.env.VERBUM_CI_BASE ?? "";
+  const head = process.env.VERBUM_CI_HEAD ?? "";
+  const sha = /^[0-9a-f]{40}$/;
+  checkTree();
+  if ((event === "pull_request" || event === "push") && sha.test(base) && !ZERO.test(base) && sha.test(head)) {
+    const revs = [`${base}..${head}`];
+    const list = commits(revs);
+    process.stdout.write(`verbum hooks: ${list.length} commits in ${base.slice(0, 8)}..${head.slice(0, 8)}\n`);
+    checkPrivateCommits(list);
+    checkMessages(list);
+    scanSecrets(["git", `--log-opts=${revs.join(" ")}`]);
+  } else {
+    process.stdout.write("verbum hooks: no commit range; scanning the whole history for secrets\n");
+    scanSecrets(["git", "--log-opts=--all"]);
+  }
+}
+
+async function main(argv: ReadonlyArray<string>): Promise<number> {
+  const [command, ...rest] = argv;
+  try {
+    switch (command) {
+      case "pre-commit":
+        preCommit();
+        break;
+      case "commit-msg":
+        commitMsg(rest[0]);
+        break;
+      case "pre-push":
+        await prePush(rest[0]);
+        break;
+      case "ci":
+        ci();
+        break;
+      default:
+        throw new HookFailure(`unknown command "${command ?? ""}"`, [], "use pre-commit, commit-msg, pre-push or ci");
+    }
+    return 0;
+  } catch (error) {
+    if (!(error instanceof HookFailure)) throw error;
+    const lines = [`verbum hooks: ${command} failed: ${error.what}.`, ...error.details.map((d) => `  ${d}`), `Fix: ${error.fix}.`];
+    process.stderr.write(`${lines.join("\n")}\n`);
+    return 1;
+  }
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));
