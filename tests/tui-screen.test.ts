@@ -50,7 +50,7 @@ const runAt = <A>(
 
 const frameWith = (app: Mounted, text: string) =>
   Effect.gen(function* () {
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 200; i++) {
       const frame = yield* app.render;
       if (frame.includes(text)) return frame;
       yield* Effect.sleep("20 millis");

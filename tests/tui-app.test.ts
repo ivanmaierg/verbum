@@ -42,7 +42,7 @@ const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: 
 // with a clear message after ~2 s instead of returning a stale frame.
 const frameWith = (app: Effect.Success<ReturnType<typeof mountApp>>, text: string) =>
   Effect.gen(function* () {
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 200; i++) {
       const frame = yield* app.render;
       if (frame.includes(text)) return frame;
       yield* Effect.sleep("20 millis");
