@@ -18,6 +18,7 @@ A TUI + CLI Bible reader. Built on **Hexagonal (Ports & Adapters)** with a **Scr
 verbum                            # launch the full TUI
 verbum john 3:16                  # one-shot CLI — print passage and exit
 verbum john 3                     # a whole chapter
+verbum 1 john 4:8                 # a numbered book, with or without the space (1john 4:8)
 verbum john 3:16 --format json    # text (default), json or markdown
 verbum vod                        # verse of the day (also takes --format)
 verbum sync BSB                   # download a whole translation for offline reading
