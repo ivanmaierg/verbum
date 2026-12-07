@@ -247,6 +247,76 @@ describe("TUI loading (keep the chapter visible; show the load only after about 
     expect(result.settled).not.toContain("arrived");
   });
 
+  // Seen after PR #53: a chapter opened from the palette loaded on a blank
+  // page. It follows the rule of n and p.
+  // `open` types in the palette; `arrival` is the text the landed chapter shows.
+  type Keys = { readonly typeText: (text: string) => Effect.Effect<void>; readonly pressEnter: Effect.Effect<void>; readonly render: Effect.Effect<string> };
+  const loadFromPalette = (open: (app: Keys) => Effect.Effect<void>, arrival: string) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        return yield* Effect.gen(function* () {
+          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: true, redLetter: false, spread: true }, { width: 100, height: 30 });
+          yield* app.typeText("john 3");
+          yield* app.pressEnter;
+          const before = yield* frameWith(app, chapterText(3));
+          yield* app.pressKey("/");
+          yield* frameWith(app, "INDEX");
+          yield* open(app); // chapter 4 waits at the gate
+          const early = yield* app.render;
+          const visible = yield* advanceUntil(app, "loading chapter 4");
+          const dimSpans = app.setup.captureSpans().lines.flatMap((line) => line.spans);
+          yield* Deferred.succeed(gate, undefined);
+          const landed = yield* frameWith(app, arrival);
+          return { before, early, visible, dimSpans, landed };
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(commands.pipe(Layer.provide(verbumOver(repoWith({ chapter: 4, gate }))))),
+          Effect.provide(TestClock.layer({ warningDelay: "1 minute" })),
+        );
+      }),
+    );
+
+  const keepsTheChapter = (result: Awaited<ReturnType<typeof loadFromPalette>>) => {
+    // The palette closes; the chapter stays as it was until 150 ms pass.
+    expect(result.early).toBe(result.before);
+    // Then it is dimmed, and the frieze and the HUD show the load.
+    expect(result.visible).toContain(chapterText(3));
+    expect(result.visible).toContain("IOANNES · III");
+    expect(result.visible).toMatch(/─+☞ *☜─+/);
+    expect(result.visible).toContain("○ net");
+    const verse = result.dimSpans.find((s) => s.text.includes(chapterText(3)));
+    expect(verse?.fg.toInts().slice(0, 3)).toEqual([0x97, 0x8c, 0x7a]);
+    expect(result.landed).toContain("IOANNES · IV");
+  };
+
+  it("a reference opened from the palette keeps the chapter on screen while it loads", async () => {
+    keepsTheChapter(
+      await loadFromPalette((app) =>
+        Effect.gen(function* () {
+          yield* app.typeText("john 4");
+          yield* app.pressEnter;
+        }),
+        chapterText(4),
+      ),
+    );
+  });
+
+  it("a chapter opened from the palette's grid keeps the chapter on screen while it loads", async () => {
+    keepsTheChapter(
+      await loadFromPalette((app) =>
+        Effect.gen(function* () {
+          yield* app.typeText("john");
+          yield* app.pressEnter; // the chapter grid of John
+          yield* frameWith(app, "Pick a chapter");
+          yield* app.typeText("4");
+          yield* app.pressEnter;
+        }),
+        "Pick a verse — John 4", // the verse grid opens over chapter 4
+      ),
+    );
+  });
+
   it("without motion the manicules stand still and nothing shows after the chapter lands", async () => {
     const result = await loadChapter4(false);
     expect(result.visible).toMatch(/─+☞ +☜─+/);

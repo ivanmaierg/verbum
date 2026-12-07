@@ -242,6 +242,7 @@ The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a shor
 - Tab completes the selected row: a book opens its chapter grid, a reference becomes the query.
 - Section headers are `dim`. The keys of the footer are `signal`, their words `dim`.
 - A query that does not parse shows `⚠ couldn't parse "…"` under the prompt (`⚠` in `amber`). The palette stays open.
+- **A reference or a chapter opened from the palette** loads as `n` and `p` do: the chapter the palette opened over stays on screen (see Loading).
 
 **The chapter grid** is the palette's second step, and **the verse grid** its third. Both are number grids in the same frame, 10 cells per row. The selected cell has the manicule, in `signal`.
 
@@ -315,7 +316,7 @@ The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a shor
 
 ## Loading
 
-While a chapter that is not cached loads:
+While a chapter that is not cached loads (after `n`, `p`, a translation switch, or a reference or a chapter opened from the palette):
 
 ```
 ════════════════════════════════════════════════════════════════════════════

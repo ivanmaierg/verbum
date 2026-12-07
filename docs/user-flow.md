@@ -54,6 +54,7 @@ The rest of this doc describes the target flow. Parts of it are not built yet. T
 
 - A chapter that loads in less than about 150 ms changes nothing on screen until it is drawn.
 - A longer load dims the chapter on screen and shows two pointing hands that approach each other in the frieze.
+- These two rules hold for every load from a chapter on screen: `n`, `p`, a translation switch, and a reference or a chapter opened from the palette.
 - A chapter that cannot be loaded leaves the chapter on screen in place. The HUD says why.
 - A first reference that cannot be loaded shows the error page: what happened, and what to try.
 

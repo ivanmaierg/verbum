@@ -1,4 +1,4 @@
-import { parseReference } from "@/domain/reference";
+import { parseReference, type Reference } from "@/domain/reference";
 import { suggestBooks } from "@/domain/book-suggestions";
 import { chaptersForBook } from "@/domain/book-chapters";
 import { bookIdFromCanonical } from "@/domain/book-id";
@@ -74,6 +74,25 @@ const loadFrom = (s: Loaded, chapter: number, translation: TranslationFields): R
   returnTo: pageOf(s),
   translationId: translation.translationId,
   translationName: translation.translationName,
+});
+
+// The load of a reference or a chapter opened from the palette. As for n and
+// p, the chapter the palette opened over stays behind the load. The app sets
+// the translation being read (session.ts, withCurrentTranslation).
+const loadFromPalette = (s: Awaiting, ref: Reference, intent: "view" | "pick-verse"): ReaderState => ({
+  kind: "loading",
+  ref,
+  intent,
+  ...(s.returnTo?.kind === "loaded" ? { returnTo: pageOf(s.returnTo) } : {}),
+  translationId: DEFAULT_TRANSLATION_ID,
+  translationName: "Berean Standard Bible",
+});
+
+// The first verse of a chapter of the book chosen in the palette.
+const chapterRefOf = (book: NonNullable<Awaiting["bookChosen"]>, chapter: number): Reference => ({
+  book: bookIdFromCanonical(book.canonical),
+  chapter,
+  verses: { start: 1, end: 1 },
 });
 
 // failureNotice — what the HUD says when a load from a chapter on screen fails.
@@ -157,33 +176,22 @@ const handlers = {
 
   QuerySubmitted: (s: ReaderState, _a: Extract<ReaderAction, { type: "QuerySubmitted" }>): ReaderState => {
     if (s.kind !== "awaiting") return s;
-    const seedTranslation: TranslationFields = { translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
     // Chapter phase: Enter commits the highlighted chapter into the verse picker,
     // UNLESS the user typed a colon — in which case they want a direct ref.
     if (s.phase === "chapter" && s.bookChosen !== null) {
       if (s.query.includes(":")) {
         const result = parseReference(s.query);
-        return result.ok
-          ? { kind: "loading", ref: result.value, intent: "view", ...seedTranslation }
-          : { ...s, parseError: result.error };
+        return result.ok ? loadFromPalette(s, result.value, "view") : { ...s, parseError: result.error };
       }
       if (s.selectedIndex < 0) return s;
-      const chapter = s.chapters[s.selectedIndex];
-      return {
-        kind: "loading",
-        ref: { book: bookIdFromCanonical(s.bookChosen.canonical), chapter, verses: { start: 1, end: 1 } },
-        intent: "pick-verse",
-        ...seedTranslation,
-      };
+      return loadFromPalette(s, chapterRefOf(s.bookChosen, s.chapters[s.selectedIndex]), "pick-verse");
     }
     // Book phase: Enter acts on the selected row. With no row selected, the
     // query itself is tried as a reference.
     const item = paletteItemsOf(s)[s.selectedIndex];
     if (item === undefined || item.kind === "reference") {
       const result = parseReference(item === undefined ? s.query : item.query);
-      return result.ok
-        ? { kind: "loading", ref: result.value, intent: "view", ...seedTranslation }
-        : { ...s, parseError: result.error };
+      return result.ok ? loadFromPalette(s, result.value, "view") : { ...s, parseError: result.error };
     }
     if (item.kind === "book") return chapterPhaseOf(s, item.suggestion);
     // Commands. Quit is run by the app (the reducer has no way to exit).
@@ -296,7 +304,6 @@ const handlers = {
 
   SuggestionAccepted: (s: ReaderState, _a: Extract<ReaderAction, { type: "SuggestionAccepted" }>): ReaderState => {
     if (s.kind !== "awaiting" || s.selectedIndex < 0) return s;
-    const seedTranslation: TranslationFields = { translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
     if (s.phase === "book") {
       // Tab completes the selected row: a book opens its chapter grid, a
       // reference becomes the query, a command is left alone.
@@ -306,13 +313,7 @@ const handlers = {
     }
     if (s.phase === "chapter") {
       if (s.bookChosen === null) return s;
-      const chapter = s.chapters[s.selectedIndex];
-      return {
-        kind: "loading",
-        ref: { book: bookIdFromCanonical(s.bookChosen.canonical), chapter, verses: { start: 1, end: 1 } },
-        intent: "pick-verse",
-        ...seedTranslation,
-      };
+      return loadFromPalette(s, chapterRefOf(s.bookChosen, s.chapters[s.selectedIndex]), "pick-verse");
     }
     return s;
   },
@@ -325,14 +326,7 @@ const handlers = {
 
   ChapterChosen: (s: ReaderState, _a: Extract<ReaderAction, { type: "ChapterChosen" }>): ReaderState => {
     if (s.kind !== "awaiting" || s.phase !== "chapter" || s.bookChosen === null || s.selectedIndex < 0) return s;
-    const chapter = s.chapters[s.selectedIndex];
-    return {
-      kind: "loading",
-      ref: { book: bookIdFromCanonical(s.bookChosen.canonical), chapter, verses: { start: 1, end: 1 } },
-      intent: "pick-verse",
-      translationId: DEFAULT_TRANSLATION_ID,
-      translationName: "Berean Standard Bible",
-    };
+    return loadFromPalette(s, chapterRefOf(s.bookChosen, s.chapters[s.selectedIndex]), "pick-verse");
   },
 
   VersePickerMovedDown: (s: ReaderState, _a: Extract<ReaderAction, { type: "VersePickerMovedDown" }>): ReaderState => {
