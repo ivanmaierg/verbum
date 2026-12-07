@@ -5,7 +5,6 @@
 // Not run in Part 1 (no Vercel account yet). The open points to verify on a
 // real sandbox are listed in docs/demo-security.md.
 
-import { Sandbox } from "@vercel/sandbox";
 import {
   BRIDGE_PATH,
   BRIDGE_PORT,
@@ -23,8 +22,12 @@ import type { SandboxProvider } from "./sandbox";
 // binary, a synced translation and the unprivileged user (see
 // sandbox/build-snapshot.ts). It comes from the project's environment.
 export function vercelSandboxProvider(snapshotId: string): SandboxProvider {
+  // The SDK is loaded when a sandbox is needed, not when this module is read
+  // (the tests read this module and never talk to Vercel).
+  const sdk = () => import("@vercel/sandbox");
   return {
     async start(spec) {
+      const { Sandbox } = await sdk();
       const sandbox = await Sandbox.create({
         source: { type: "snapshot", snapshotId },
         ports: [BRIDGE_PORT],
@@ -65,6 +68,7 @@ export function vercelSandboxProvider(snapshotId: string): SandboxProvider {
       }
     },
     async stop(id) {
+      const { Sandbox } = await sdk();
       const sandbox = await Sandbox.get({ name: id });
       await sandbox.stop();
       // A session leaves nothing behind.

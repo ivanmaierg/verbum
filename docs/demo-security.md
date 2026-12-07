@@ -83,6 +83,7 @@ Legend: **Tested** = an automated test in the repository. **Checked** = a record
 | Egress is denied, except one host. | `networkPolicy: { allow: [<our own host>] }`. The one host is **the demo's own domain** (the proxy), not the Bible API. No other domain, no IP range. | Tested: the session function passes only its own host (`demo/tests/session.test.ts`). The firewall itself: Part 2. |
 | No secret and no token enters the sandbox. | The sandbox environment: the SHA-256 of the session credential, the allowed origin, the proxy URL with the session key, paths. | Tested: "the sandbox gets only its SHA-256", and the list of spec fields. |
 | Hard time limit of 10 minutes. | `timeout: 600000` on the sandbox (the platform stops it), `timeoutMs` on the bridge command, and the bridge's own timer. | Tested: the bridge timer ("at the time limit…"). The platform limit: Part 2. |
+| A start that fails does not leave a sandbox or a held place. | If the sandbox does not start, or the session records cannot be written, the sandbox is stopped and the places of a running session are free again. The attempt still counts in the day, so a broken snapshot cannot be retried without limit. If a stop fails, the session keeps its place until its time limit. | Tested: `demo/tests/session.test.ts`, `demo/tests/limits.test.ts`. |
 | The sandbox stops on quit and on disconnect. | The bridge exits on both. The page then calls `/api/session-end`, which stops and deletes the sandbox. `sendBeacon` covers a closed tab. The time limit is the backstop. | Tested: bridge exit on quit and disconnect; `/api/session-end` stops the sandbox. Part 2: whether a sandbox can also stop itself when the bridge exits. |
 
 The session key in the proxy URL is the only session value inside the sandbox. It is not a secret of ours: it gives rate-limited Bible text for the life of the session, and nothing else.
@@ -100,7 +101,7 @@ The session key in the proxy URL is the only session value inside the sandbox. I
 | A site cap per day inside the Hobby quota. | 30 a day: at most 900 a month, 300 GB-hours of memory (limit 420), and under 4 hours of CPU at 15 seconds each (limit 5). | Tested. Part 2: measure the real CPU of a session and adjust. |
 | A clear message at a limit. | HTTP 429 with a message for each of the four limits, shown on the page's last line. | Tested. |
 | Two requests at the same moment cannot pass a limit. | Each step is "take the place, then count" in one atomic store operation. | Tested ("ten requests at the same moment…"). |
-| A store that works on Hobby. | **Upstash Redis** from the Vercel Marketplace (free tier), through its REST API. Reason: it is the store Vercel offers on Hobby, and MULTI/EXEC makes the two store operations atomic. The client is 60 lines of `fetch` (no dependency). The limit logic is plain TypeScript over a 6-function interface, so the same code runs in tests with a memory store. | The logic: tested. The Upstash client against a real database: Part 2. |
+| A store that works on Hobby. | **Upstash Redis** from the Vercel Marketplace (free tier), through its REST API. Reason: it is the store Vercel offers on Hobby, and MULTI/EXEC makes the two store operations atomic. The client is 60 lines of `fetch` (no dependency). The limit logic is plain TypeScript over a 6-function interface, so the same code runs in tests with a memory store. | The logic: tested. The Upstash client: its requests are tested with a stand-in for `fetch` (`demo/tests/production.test.ts`); against a real database: Part 2. |
 
 ### The session address is not a secret by luck
 
@@ -169,7 +170,7 @@ No rate limit is published and no rule forbids a proxy or a cache. The proxy pas
 | Never follow a redirect to another host. | `redirect: "manual"`; a 3xx is a 502 that is not kept. | Tested. |
 | A timeout and a size limit. | 15 seconds, 8 MB; the answer must be JSON. | Tested. |
 | No visitor header or cookie goes upstream. | The upstream request has two headers: `accept` and our `user-agent`. | Tested. |
-| A rate limit per session and per address, with a small burst. | 12 requests in 10 seconds and 40 in a minute, for the session and again for the address. | Tested ("a held key…"). |
+| A rate limit per session and per address, with a small burst. | 12 requests in 10 seconds and 40 in a minute for a session. The address the proxy sees is the sandbox's, and sandboxes may share one, so an address gets 5 times that (the number of sessions that can run at once). | Tested ("a held key…"). |
 | Only a live session can make the site ask the Bible API. | The gate needs a live session key. The cache route needs an internal header (derived from the server secret), so only the gate can cause a cache miss. | Tested. |
 | A site-wide cap on upstream requests. | 60 a minute. | Tested. |
 | When a limit is hit, verbum shows its normal error. | The gate answers 429 with `Retry-After`. verbum's retry obeys it up to 10 seconds, then shows its normal notice. | Tested on both sides (`demo/tests/bible.test.ts`, `src/api/api-retry.test.ts`). The two together: Part 2. |
@@ -212,7 +213,7 @@ The brief suggested ttyd. The demo uses a 200-line bridge (`demo/sandbox/bridge.
 2. **Surface.** ttyd serves an HTML client, a token endpoint and client options. The bridge serves one WebSocket path and nothing else.
 3. **Supply chain.** The bridge is built with the same pinned Bun as verbum. There is no other binary to download and verify.
 
-The cost: it is our code, and it needs Bun's terminal support (Bun 1.3.5 or later). It has 14 tests.
+The cost: it is our code, and it needs Bun's terminal support (Bun 1.3.5 or later). It has 14 tests. One fact from them: until verbum puts the terminal in raw mode (its first milliseconds), Ctrl+C is a signal and ends verbum. The session then ends; there is still no shell.
 
 ## What the page cannot do
 
@@ -227,7 +228,7 @@ These need Ivan's Vercel account. Nothing here was verified.
 2. The native OpenTUI library on the sandbox's Linux (x64, glibc).
 3. The glyphs `☞ ☜ ★ ✦ ⇥` in the web terminal on real devices. On this Mac they render.
 4. The start time from a snapshot.
-5. The egress firewall with an allow list of one host, on Hobby.
+5. The egress firewall with an allow list of one host, on Hobby; and which address a sandbox presents to the proxy (the per-address limit assumes sandboxes can share one).
 6. The unprivileged user: `sandbox.asUser("demo")` without sudo.
 7. Whether the functions build and run on Vercel as written (Next.js 16 route handlers, `@vercel/sandbox` 4.1.0 with the OIDC token).
 8. The Upstash REST client against a real database.

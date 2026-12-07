@@ -45,30 +45,36 @@ export async function admit(store: Store, address: string, sessionId: string, no
     { key: k.siteActive, max: MAX_ACTIVE_SESSIONS, seconds: ACTIVE_SECONDS, code: "site-active" },
     { key: k.siteDay, max: MAX_SESSIONS_PER_DAY, seconds: DAY_SECONDS, code: "site-day" },
   ];
-  const taken: string[] = [];
-  for (const step of steps) {
-    const size = await store.reserve(step.key, sessionId, now, now - step.seconds * 1000, step.seconds);
-    taken.push(step.key);
-    if (size > step.max) {
-      await Promise.all(taken.map((key) => store.release(key, sessionId)));
-      return { ok: false, code: step.code };
+  // Gives back every place of this session. Each release is tried even when
+  // another one fails; a place that cannot be given back expires by itself.
+  const giveBack = () => Promise.allSettled(steps.map((step) => store.release(step.key, sessionId)));
+  try {
+    for (const step of steps) {
+      const size = await store.reserve(step.key, sessionId, now, now - step.seconds * 1000, step.seconds);
+      if (size > step.max) {
+        await giveBack();
+        return { ok: false, code: step.code };
+      }
     }
+  } catch (error) {
+    // The store failed partway (a timeout, an error). A place may be taken
+    // even when its call failed, so every place is given back.
+    await giveBack();
+    throw error;
   }
   return { ok: true };
 }
 
-// endSession — the session is over: its address and the site can start
-// another one. The session still counts in the day.
+// endSession — the session is over (or its sandbox did not start): its
+// address and the site can start another one. The session still counts in
+// the day. A start that failed counts too: a sandbox creation is billed even
+// when a later step fails, so a broken snapshot cannot be retried without
+// limit.
 export async function endSession(store: Store, address: string, sessionId: string): Promise<void> {
   const k = keys(address);
-  await Promise.all([store.release(k.addressActive, sessionId), store.release(k.siteActive, sessionId)]);
+  await Promise.allSettled([store.release(k.addressActive, sessionId), store.release(k.siteActive, sessionId)]);
 }
 
-// cancelSession — the sandbox could not start: the session never existed.
-export async function cancelSession(store: Store, address: string, sessionId: string): Promise<void> {
-  const k = keys(address);
-  await Promise.all(Object.values(k).map((key) => store.release(key, sessionId)));
-}
 
 export type Allowed = { readonly ok: true } | { readonly ok: false; readonly retryAfterSeconds: number };
 
@@ -88,10 +94,10 @@ async function withinWindow(
 
 // proxyAllowed — one more request of `subject` (a session, or an address)
 // to the Bible API proxy: a small burst, and a sustained rate.
-export async function proxyAllowed(store: Store, subject: string, now: number): Promise<Allowed> {
-  const burst = await withinWindow(store, subject, PROXY_BURST, now);
+export async function proxyAllowed(store: Store, subject: string, now: number, factor = 1): Promise<Allowed> {
+  const burst = await withinWindow(store, subject, { ...PROXY_BURST, max: PROXY_BURST.max * factor }, now);
   if (!burst.ok) return burst;
-  return withinWindow(store, subject, PROXY_SUSTAINED, now);
+  return withinWindow(store, subject, { ...PROXY_SUSTAINED, max: PROXY_SUSTAINED.max * factor }, now);
 }
 
 // upstreamAllowed — one more request from the whole site to the Bible API.

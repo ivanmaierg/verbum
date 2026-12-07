@@ -6,7 +6,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { addressKey, clientAddressGroup } from "./address";
 import { LIMIT_MESSAGES, SESSION_SECONDS } from "./config";
-import { admit, cancelSession, endSession } from "./limits";
+import { admit, endSession } from "./limits";
 import type { SandboxProvider } from "./sandbox";
 import type { Store } from "./store";
 
@@ -135,7 +135,9 @@ export async function createSession(request: Request, deps: SessionDeps): Promis
     }
   } catch (error) {
     deps.log?.(`session: sandbox did not start: ${error instanceof Error ? error.message : "unknown error"}`);
-    await cancelSession(deps.store, address, sessionId);
+    // The places of a running session are free again. The attempt still
+    // counts in the day (limits.ts, endSession).
+    await endSession(deps.store, address, sessionId);
     return refuse(503, "unavailable", "The demo could not start a terminal. Try again in a minute.");
   }
 
@@ -145,10 +147,23 @@ export async function createSession(request: Request, deps: SessionDeps): Promis
     tokenSha256: sha256(token),
     proxyRecord: proxyKeyRecord(proxyKey),
   };
-  await Promise.all([
-    deps.store.put(sessionKey(sessionId), JSON.stringify(record), RECORD_SECONDS),
-    deps.store.put(proxyKeyRecord(proxyKey), sessionId, RECORD_SECONDS),
-  ]);
+  try {
+    await Promise.all([
+      deps.store.put(sessionKey(sessionId), JSON.stringify(record), RECORD_SECONDS),
+      deps.store.put(proxyKeyRecord(proxyKey), sessionId, RECORD_SECONDS),
+    ]);
+  } catch (error) {
+    // The records could not be written, so nobody could end this session or
+    // use it: the sandbox is stopped now, not at its time limit.
+    deps.log?.(`session: records not written: ${error instanceof Error ? error.message : "unknown error"}`);
+    await deps.sandboxes.stop(started.id).catch(() => {});
+    await Promise.allSettled([
+      endSession(deps.store, address, sessionId),
+      deps.store.remove(sessionKey(sessionId)),
+      deps.store.remove(proxyKeyRecord(proxyKey)),
+    ]);
+    return refuse(503, "unavailable", "The demo could not start a terminal. Try again in a minute.");
+  }
   return json(201, { sessionId, url: started.url, token, expiresAt: now + SESSION_SECONDS * 1000 });
 }
 
@@ -177,9 +192,15 @@ export async function closeSession(request: Request, deps: SessionDeps): Promise
   if (presented.length !== expected.length || !timingSafeEqual(presented, expected)) {
     return refuse(403, "credential", "The credential does not match this session.");
   }
-  await deps.sandboxes.stop(record.sandboxId).catch((error: unknown) => {
+  try {
+    await deps.sandboxes.stop(record.sandboxId);
+  } catch (error) {
+    // The sandbox may still run: the session keeps its places and its
+    // record, so the page can ask again, and the limits stay true. The
+    // places expire with the session's time limit.
     deps.log?.(`session: stop failed: ${error instanceof Error ? error.message : "unknown error"}`);
-  });
+    return refuse(502, "stop", "The session could not be stopped. It ends by itself at its time limit.");
+  }
   await Promise.all([
     endSession(deps.store, record.address, sessionId),
     deps.store.remove(sessionKey(sessionId)),

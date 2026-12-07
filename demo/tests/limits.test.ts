@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test";
-import { admit, cancelSession, endSession, proxyAllowed, upstreamAllowed } from "../server/limits";
+import { admit, endSession, proxyAllowed, upstreamAllowed } from "../server/limits";
+import type { Store } from "../server/store";
 import { memoryStore } from "../server/store";
 import {
   DAY_SECONDS,
@@ -100,14 +101,22 @@ describe("limits per address (Ivan's rule)", () => {
     expect(results.filter((r) => r.ok)).toHaveLength(1);
   });
 
-  it("a session whose sandbox could not start is given back in full", async () => {
+  it("when the store fails partway, every place already taken is given back", async () => {
     const w = world();
-    for (let i = 0; i < 10; i++) {
+    // The third reserve (the site's active set) fails once.
+    let reserves = 0;
+    const flaky: Store = {
+      ...w.store,
+      reserve: (...args) => (++reserves === 3 ? Promise.reject(new Error("store: timeout")) : w.store.reserve(...args)),
+    };
+    await expect(admit(flaky, "alice", w.id(), w.now())).rejects.toThrow("store: timeout");
+    // Nothing is held: the address can start a session, and has its 5 of the day.
+    for (let i = 0; i < 5; i++) {
       const id = w.id();
       expect(await admit(w.store, "alice", id, w.now())).toEqual({ ok: true });
-      await cancelSession(w.store, "alice", id);
+      await endSession(w.store, "alice", id);
     }
-    expect(await admit(w.store, "alice", w.id(), w.now())).toEqual({ ok: true });
+    expect(await admit(w.store, "alice", w.id(), w.now())).toEqual({ ok: false, code: "address-day" });
   });
 });
 
@@ -165,6 +174,12 @@ describe("rate limit of the Bible API proxy", () => {
     }
     expect(allowed).toBeLessThanOrEqual(PROXY_SUSTAINED.max + PROXY_BURST.max);
     expect(allowed).toBeGreaterThanOrEqual(PROXY_BURST.max);
+  });
+
+  it("a wider limit (the address of several sandboxes) allows that many times more", async () => {
+    const w = world();
+    for (let i = 0; i < PROXY_BURST.max * 5; i++) expect((await proxyAllowed(w.store, "a:1", w.now(), 5)).ok).toBe(true);
+    expect((await proxyAllowed(w.store, "a:1", w.now(), 5)).ok).toBe(false);
   });
 
   it(`the whole site sends at most ${UPSTREAM_PER_MINUTE} requests a minute to the Bible API`, async () => {

@@ -26,8 +26,9 @@ function program(name: string, source: string): string {
 // Prints a line, then echoes what it reads until it reads "q".
 const echo = program(
   "echo.js",
-  `process.stdout.write("ready " + process.argv.slice(2).length + " " + process.stdout.columns + "x" + process.stdout.rows + "\\n");
-process.stdin.setRawMode(true);
+  // Raw mode first: after "ready" every key is a byte for the program.
+  `process.stdin.setRawMode(true);
+process.stdout.write("ready " + process.argv.slice(2).length + " " + process.stdout.columns + "x" + process.stdout.rows + "\\n");
 process.stdout.on("resize", () => process.stdout.write("size " + process.stdout.columns + "x" + process.stdout.rows + "\\n"));
 process.stdin.on("data", (d) => { if (d.toString() === "q") process.exit(0); process.stdout.write("got:" + JSON.stringify(d.toString()) + "\\n"); });`,
 );

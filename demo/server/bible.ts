@@ -15,6 +15,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { addressKey, clientAddressGroup } from "./address";
 import {
   CDN_CACHE_SECONDS,
+  PROXY_ADDRESS_FACTOR,
   UPSTREAM_BASE_PATH,
   UPSTREAM_MAX_BYTES,
   UPSTREAM_ORIGIN,
@@ -99,8 +100,12 @@ export async function bibleGate(request: Request, deps: BibleDeps): Promise<Resp
   const now = (deps.now ?? Date.now)();
   const group = clientAddressGroup(request.headers, deps.onVercel);
   if (group === undefined) return plain(400, "address");
-  for (const subject of [`session:${sessionId}`, `address:${addressKey(group, deps.secret)}`]) {
-    const allowed = await proxyAllowed(deps.store, subject, now);
+  const subjects: ReadonlyArray<readonly [string, number]> = [
+    [`session:${sessionId}`, 1],
+    [`address:${addressKey(group, deps.secret)}`, PROXY_ADDRESS_FACTOR],
+  ];
+  for (const [subject, factor] of subjects) {
+    const allowed = await proxyAllowed(deps.store, subject, now, factor);
     if (!allowed.ok) return plain(429, "too many requests", { "retry-after": String(allowed.retryAfterSeconds) });
   }
 

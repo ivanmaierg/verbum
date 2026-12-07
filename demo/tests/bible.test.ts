@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { INTERNAL_HEADER, bibleCache, bibleGate, biblePath, internalKey, type BibleDeps } from "../server/bible";
 import { memoryStore } from "../server/store";
 import { ADDRESS_HEADER } from "../server/address";
-import { CDN_CACHE_SECONDS, PROXY_BURST, UPSTREAM_MAX_BYTES, UPSTREAM_PER_MINUTE } from "../server/config";
+import { CDN_CACHE_SECONDS, PROXY_ADDRESS_FACTOR, PROXY_BURST, UPSTREAM_MAX_BYTES, UPSTREAM_PER_MINUTE } from "../server/config";
 
 const SELF = "https://verbum-demo.vercel.app";
 const KEY = "k".repeat(32);
@@ -139,15 +139,23 @@ describe("the gate: /bible/<session key>/<path>", () => {
     expect(s.calls).toHaveLength(PROXY_BURST.max);
   });
 
-  it("the limit also holds per address: a second session from the same address shares it", async () => {
+  it("the limit also holds per address, for as many sessions as can run at once", async () => {
     const s = setup();
-    await s.openSession(KEY, "session-1");
-    const other = "o".repeat(32);
-    await s.openSession(other, "session-2");
-    for (let i = 0; i < PROXY_BURST.max; i++) await bibleGate(get(`${SELF}/bible/${KEY}/BSB/PSA/${i + 1}.json`), s.deps);
-    expect((await bibleGate(get(`${SELF}/bible/${other}/BSB/PSA/1.json`), s.deps)).status).toBe(429);
-    // A session from another address is not affected.
-    const far = await bibleGate(get(`${SELF}/bible/${other}/BSB/PSA/1.json`, { [ADDRESS_HEADER]: "198.51.100.99" }), s.deps);
+    // The sandboxes of every running session can share one address: together
+    // they get PROXY_ADDRESS_FACTOR times the limit of one session.
+    for (let n = 0; n < PROXY_ADDRESS_FACTOR; n++) {
+      const key = String(n).repeat(32);
+      await s.openSession(key, `session-${n}`);
+      for (let i = 0; i < PROXY_BURST.max; i++) {
+        expect((await bibleGate(get(`${SELF}/bible/${key}/BSB/PSA/${i + 1}.json`), s.deps)).status).toBe(200);
+      }
+    }
+    // One more session from the same address: the address limit refuses it.
+    const extra = "x".repeat(32);
+    await s.openSession(extra, "session-extra");
+    expect((await bibleGate(get(`${SELF}/bible/${extra}/BSB/PSA/1.json`), s.deps)).status).toBe(429);
+    // The same session from another address is not affected.
+    const far = await bibleGate(get(`${SELF}/bible/${extra}/BSB/PSA/1.json`, { [ADDRESS_HEADER]: "198.51.100.99" }), s.deps);
     expect(far.status).toBe(200);
   });
 

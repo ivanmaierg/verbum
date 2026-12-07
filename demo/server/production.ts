@@ -11,7 +11,7 @@
 // never half open.
 
 import type { BibleDeps } from "./bible";
-import { SANDBOX_HOST_SUFFIX } from "./config";
+import { BRIDGE_PATH, SANDBOX_HOST_SUFFIX } from "./config";
 import type { SessionDeps } from "./session";
 import { upstashStore, type Store } from "./store";
 import { vercelSandboxProvider } from "./vercel-sandbox";
@@ -39,7 +39,15 @@ export function publicHost(env: Env): string {
 export function isSandboxUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "wss:" && parsed.port === "" && parsed.hostname.endsWith(SANDBOX_HOST_SUFFIX) && parsed.username === "";
+    return (
+      parsed.protocol === "wss:" &&
+      parsed.port === "" &&
+      parsed.username === "" &&
+      parsed.password === "" &&
+      parsed.hostname.endsWith(SANDBOX_HOST_SUFFIX) &&
+      parsed.pathname === BRIDGE_PATH &&
+      parsed.search === ""
+    );
   } catch {
     return false;
   }

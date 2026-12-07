@@ -24,6 +24,10 @@ export const MAX_SESSIONS_PER_DAY = 30;
 // verbum then warms two neighbors. The burst covers that, not a held key.
 export const PROXY_BURST = { windowSeconds: 10, max: 12 } as const;
 export const PROXY_SUSTAINED = { windowSeconds: 60, max: 40 } as const;
+// The address the proxy sees is the sandbox's, not the visitor's. Sandboxes
+// may share an egress address (to verify in Part 2), so the limit of one
+// address is the limit of every session that can run at once.
+export const PROXY_ADDRESS_FACTOR = MAX_ACTIVE_SESSIONS;
 // Requests the whole site may send to the Bible API in one minute (cache
 // misses only: a chapter the CDN holds costs the API nothing).
 export const UPSTREAM_PER_MINUTE = 60;

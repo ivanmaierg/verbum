@@ -10,7 +10,7 @@ const HOST = "verbum-demo.vercel.app";
 const ORIGIN = `https://${HOST}`;
 
 // A sandbox provider that records what it was asked to start and stop.
-function fakeSandboxes(options: { fail?: boolean; url?: string } = {}) {
+function fakeSandboxes(options: { fail?: boolean; url?: string; failStop?: boolean } = {}) {
   const started: SandboxSpec[] = [];
   const stopped: string[] = [];
   const provider: SandboxProvider = {
@@ -20,13 +20,14 @@ function fakeSandboxes(options: { fail?: boolean; url?: string } = {}) {
       return { id: `sb-${started.length}`, url: options.url ?? `wss://sb-${started.length}.vercel.run/term` };
     },
     async stop(id) {
+      if (options.failStop) throw new Error("stop: unavailable");
       stopped.push(id);
     },
   };
   return { provider, started, stopped };
 }
 
-function setup(options: { fail?: boolean; url?: string } = {}) {
+function setup(options: { fail?: boolean; url?: string; failStop?: boolean } = {}) {
   let now = Date.parse("2026-12-07T10:00:00Z");
   const store = memoryStore(() => now);
   const sandboxes = fakeSandboxes(options);
@@ -182,14 +183,34 @@ describe("POST /api/session", () => {
     expect(await res.json()).toEqual({ error: "address-active", message: LIMIT_MESSAGES["address-active"] });
   });
 
-  it("when the sandbox does not start: 503, the session is given back, and the error text stays in the log", async () => {
+  it("when the sandbox does not start: 503, the visitor can try again, and the error text stays in the log", async () => {
     const s = setup({ fail: true });
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 5; i++) {
       const res = await start(s);
       expect(res.status).toBe(503);
       expect(JSON.stringify(await res.json())).not.toContain("VERCEL_TOKEN");
     }
-    expect(s.logs.length).toBe(8);
+    expect(s.logs.length).toBe(5);
+    // A failed start counts in the day: a broken snapshot cannot be retried without limit.
+    const sixth = await start(s);
+    expect(sixth.status).toBe(429);
+    expect(((await sixth.json()) as { error: string }).error).toBe("address-day");
+    expect(s.sandboxes.started).toHaveLength(5);
+  });
+
+  it("when the session records cannot be written: the sandbox is stopped at once and the visitor can try again", async () => {
+    const s = setup();
+    const put = s.store.put.bind(s.store);
+    let failing = true;
+    s.store.put = (key, value, ttl) => (failing && key.startsWith("demo:proxy:") ? Promise.reject(new Error("store: timeout")) : put(key, value, ttl));
+    const res = await start(s);
+    expect(res.status).toBe(503);
+    expect(s.sandboxes.stopped).toEqual(["sb-1"]);
+    expect(s.logs.join("\n")).toContain("records not written");
+    // No record is left, and the address is not held as active.
+    failing = false;
+    const again = await start(s);
+    expect(again.status).toBe(201);
   });
 
   it("refuses a sandbox address that is not a wss address on the sandbox domain, and stops that sandbox", async () => {
@@ -215,6 +236,16 @@ describe("POST /api/session-end", () => {
     expect((await start(s)).status).toBe(201);
     // The session is over: a second end finds nothing.
     expect((await end(s, { sessionId, token })).status).toBe(404);
+  });
+
+  it("when the sandbox cannot be stopped: the session keeps its place and its record, and the end can be asked again", async () => {
+    const s = setup({ failStop: true });
+    const { sessionId, token } = (await (await start(s)).json()) as { sessionId: string; token: string };
+    expect((await end(s, { sessionId, token })).status).toBe(502);
+    // The sandbox may still run, so the address still has its one session.
+    expect((await start(s)).status).toBe(429);
+    expect((await end(s, { sessionId, token })).status).toBe(502);
+    expect(s.logs.join("\n")).toContain("stop failed");
   });
 
   it("without the right credential: nothing is stopped", async () => {
