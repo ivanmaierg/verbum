@@ -22,6 +22,8 @@ export interface Glyphs {
   readonly memory: string; // cache tiers
   readonly disk: string;
   readonly network: string;
+  // The letters that fall at the sides of the welcome screen.
+  readonly rain: string;
 }
 
 export type GlyphMode = "rich" | "plain";
@@ -37,6 +39,8 @@ export const GLYPHS: Record<GlyphMode, Glyphs> = {
     memory: "◆",
     disk: "◇",
     network: "○",
+    // John 1:1 in Greek capitals: ΕΝ ΑΡΧΗ ΗΝ Ο ΛΟΓΟΣ, ΚΑΙ Ο ΛΟΓΟΣ ΗΝ ΠΡΟΣ ΤΟΝ ΘΕΟΝ.
+    rain: "ΕΝΑΡΧΗΗΝΟΛΟΓΟΣΚΑΙΟΛΟΓΟΣΗΝΠΡΟΣΤΟΝΘΕΟΝ",
   },
   plain: {
     manicule: "▶",
@@ -48,6 +52,9 @@ export const GLYPHS: Record<GlyphMode, Glyphs> = {
     memory: "#",
     disk: "=",
     network: "o",
+    // The same verse in Latin capitals (Greek letters have an ambiguous width
+    // in East Asian terminals): IN PRINCIPIO ERAT VERBVM, ET VERBVM ERAT APVD DEVM.
+    rain: "INPRINCIPIOERATVERBVMETVERBVMERATAPVDDEVM",
   },
 };
 

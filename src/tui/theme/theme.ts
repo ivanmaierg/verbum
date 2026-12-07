@@ -78,6 +78,9 @@ export interface Theme extends Record<TokenName, TokenStyle> {
   readonly depth: ColorDepth;
   // Base text: the terminal's default foreground, never a fixed color.
   readonly text: TokenStyle;
+  // The rain of the welcome screen: the head of a drop, then two fading
+  // levels of its tail (the signal color mixed into the ground).
+  readonly rain: readonly [TokenStyle, TokenStyle, TokenStyle];
   // A verse number: dimmed gold. Without colors it is DIM.
   readonly verseNumber: TokenStyle;
   // The selected row of a list: the signal color as the background. Without
@@ -151,6 +154,42 @@ function selectionStyle(name: ThemeName, depth: ColorDepth, signal: TokenStyle):
   return { fg, bg: signal.fg, attributes: TextAttributes.NONE };
 }
 
+// mixHex — `a` mixed into `b`: `share` of a, the rest of b (CSS color-mix in sRGB).
+export function mixHex(a: string, b: string, share: number): string {
+  const [ar, ag, ab] = hexToInts(a);
+  const [br, bg, bb] = hexToInts(b);
+  const channel = (x: number, y: number) => Math.round(x * share + y * (1 - share)).toString(16).padStart(2, "0");
+  return `#${channel(ar, br)}${channel(ag, bg)}${channel(ab, bb)}`;
+}
+
+// The rain: the signal color, then 55% and 26% of it over the ground the
+// theme was measured on (the mock's .g2 and .g3). With 16 colors the tail is
+// the signal slot with DIM; without colors the head is BOLD and the tail DIM.
+function rainStyles(name: ThemeName, depth: ColorDepth, signal: TokenStyle): Theme["rain"] {
+  const ground = TESTED_BACKGROUNDS[name][0]!;
+  const tail = [0.55, 0.26].map((share) => mixHex(PALETTES[name].signal, ground, share)) as [string, string];
+  switch (depth) {
+    case "truecolor":
+      return [signal, { fg: RGBA.fromHex(tail[0]), attributes: TextAttributes.NONE }, { fg: RGBA.fromHex(tail[1]), attributes: TextAttributes.NONE }];
+    case "ansi256":
+      return [
+        signal,
+        { fg: RGBA.fromIndex(nearestAnsi256(tail[0]), tail[0]), attributes: TextAttributes.NONE },
+        { fg: RGBA.fromIndex(nearestAnsi256(tail[1]), tail[1]), attributes: TextAttributes.NONE },
+      ];
+    case "ansi16": {
+      const dimmed = { fg: signal.fg, attributes: TextAttributes.DIM };
+      return [signal, dimmed, dimmed];
+    }
+    case "none":
+      return [
+        { fg: DEFAULT_FG, attributes: TextAttributes.BOLD },
+        { fg: DEFAULT_FG, attributes: TextAttributes.NONE },
+        { fg: DEFAULT_FG, attributes: TextAttributes.DIM },
+      ];
+  }
+}
+
 function buildTheme(name: ThemeName, depth: ColorDepth): Theme {
   const tokens = Object.fromEntries(TOKEN_NAMES.map((t) => [t, tokenStyle(name, depth, t)])) as Record<
     TokenName,
@@ -162,6 +201,7 @@ function buildTheme(name: ThemeName, depth: ColorDepth): Theme {
     depth,
     text: { fg: DEFAULT_FG, attributes: TextAttributes.NONE },
     verseNumber: depth === "none" ? tokens.dim : { fg: tokens.gold.fg, attributes: TextAttributes.DIM },
+    rain: rainStyles(name, depth, tokens.signal),
     selection,
     ...tokens,
   };
@@ -192,6 +232,7 @@ export function dimmedTheme(theme: Theme): Theme {
     ...(Object.fromEntries(TOKEN_NAMES.map((token) => [token, dim])) as Record<TokenName, TokenStyle>),
     text: dim,
     verseNumber: dim,
+    rain: [dim, dim, dim],
     selection: dim,
   };
   dimmedOf.set(theme, dimmed);
