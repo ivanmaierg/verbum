@@ -97,6 +97,10 @@ describe("the Bible API adapter makes API text inert", () => {
     );
     expect(outcome._tag).toBe("SchemaMismatch");
     expect(JSON.stringify(outcome)).not.toContain("\\u001b");
+    // The message still says what was wrong, on one line.
+    const details = outcome._tag === "SchemaMismatch" ? outcome.details : "";
+    expect(details).toContain("number");
+    expect(details).not.toMatch(CONTROL);
   });
 });
 
@@ -118,22 +122,28 @@ describe("the chapter cache does not serve text with control codes", () => {
       }),
   });
 
-  it("a cached chapter with a control code is a miss: the chapter is fetched again", async () => {
-    const chapter = await Effect.runPromise(
+  // Reads the chapter through the cache with `text` stored for verse 16.
+  const readWithCached = (text: string) =>
+    Effect.runPromise(
       Effect.gen(function* () {
         const store = yield* KeyValueStore.KeyValueStore;
-        yield* store.set(
-          cacheKey(DEFAULT_TRANSLATION_ID, jhn, 3),
-          JSON.stringify({ verses: [{ number: 16, text: "For God \x1b]52;c;ZXZpbA==\x07so loved" }] }),
-        );
+        yield* store.set(cacheKey(DEFAULT_TRANSLATION_ID, jhn, 3), JSON.stringify({ verses: [{ number: 16, text }] }));
         const repo = yield* makeCachedBibleRepository(inner());
         return yield* repo.getChapter(DEFAULT_TRANSLATION_ID, jhn, 3);
       }).pipe(Effect.provide(KeyValueStore.layerMemory)),
     );
-    expect(chapter).toEqual(fresh);
+
+  it("a cached chapter with a control code is a miss: the chapter is fetched again", async () => {
+    // The control: the same entry without the control code is served from the cache.
+    const served = await readWithCached("For God so loved");
+    expect(served.source).toBe("disk");
+    expect(served.verses).toEqual([{ number: 16, text: "For God so loved" }]);
+
+    expect(await readWithCached("For God \x1b]52;c;ZXZpbA==\x07so loved")).toEqual(fresh);
   });
 
-  it("a cached translation list with a control code is a miss: the list is fetched again", async () => {
+  // Counts the fetches of the list with `name` stored for the cached entry.
+  const fetchesWithCachedName = async (name: string) => {
     let calls = 0;
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -141,14 +151,20 @@ describe("the chapter cache does not serve text with control codes", () => {
         yield* store.set(
           TRANSLATIONS_KEY,
           JSON.stringify({
-            translations: [{ id: "BSB", name: "Berean\x1b[2J", language: "eng", languageEnglishName: "English", textDirection: "ltr" }],
+            translations: [{ id: "BSB", name, language: "eng", languageEnglishName: "English", textDirection: "ltr" }],
           }),
         );
         const repo = yield* makeCachedBibleRepository(inner(() => calls++));
         return yield* repo.getTranslations();
       }).pipe(Effect.provide(KeyValueStore.layerMemory)),
     );
-    expect(calls).toBe(1);
+    return calls;
+  };
+
+  it("a cached translation list with a control code is a miss: the list is fetched again", async () => {
+    // The control: the same list without the control code is served from the cache.
+    expect(await fetchesWithCachedName("Berean")).toBe(0);
+    expect(await fetchesWithCachedName("Berean\x1b[2J")).toBe(1);
   });
 });
 
