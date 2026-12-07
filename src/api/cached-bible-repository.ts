@@ -70,7 +70,7 @@ export const makeCachedBibleRepository = (inner: BibleRepositoryShape) =>
         const key = cacheKey(translationId, book, chapter);
         const hit = yield* read(key);
         if (hit !== undefined) {
-          const cached: Chapter = { translationId, book, chapter, verses: [...hit.verses] };
+          const cached: Chapter = { translationId, book, chapter, verses: [...hit.verses], source: "disk" };
           return cached;
         }
         const fresh = yield* inner.getChapter(translationId, book, chapter);

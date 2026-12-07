@@ -4,7 +4,7 @@
 // lookup (the prefetch and a key press can ask at the same time). Failures
 // are not kept, so the next read tries again.
 
-import { Cache, Duration, Effect, Exit } from "effect";
+import { Cache, Duration, Effect, Exit, Option } from "effect";
 import type { BibleRepositoryShape } from "@/application/ports/bible-repository";
 import type { BookId } from "@/domain/book-id";
 import type { TranslationId } from "@/domain/translations";
@@ -32,8 +32,21 @@ export const makeMemoryCachedBibleRepository = (inner: BibleRepositoryShape) =>
       capacity: 1,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
     });
+    // A chapter already held is marked as from memory. A read that starts or
+    // joins a lookup keeps the source the lookup reports (disk or network).
+    const getChapter = (t: TranslationId, b: BookId, c: number) => {
+      const key = keyOf(t, b, c);
+      return Cache.getSuccess(cache, key).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Cache.get(cache, key),
+            onSome: (held) => Effect.succeed({ ...held, source: "memory" as const }),
+          }),
+        ),
+      );
+    };
     return {
-      getChapter: (t, b, c) => Cache.get(cache, keyOf(t, b, c)),
+      getChapter,
       getTranslations: () => Cache.get(translations, "all"),
       getBooks: inner.getBooks,
     } satisfies BibleRepositoryShape;

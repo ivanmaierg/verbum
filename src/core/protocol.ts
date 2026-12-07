@@ -16,9 +16,13 @@ export const VerseSchema: Schema.Codec<Verse> = Schema.Struct({
   text: Schema.String,
 });
 
+export const ChapterSourceSchema = Schema.Literals(["memory", "disk", "network"]);
+
 export const PassageSchema: Schema.Codec<Passage> = Schema.Struct({
   reference: ReferenceSchema,
   verses: Schema.mutable(Schema.Array(VerseSchema)),
+  // Where this copy came from (the cache tier); absent when not known.
+  source: Schema.optionalKey(ChapterSourceSchema),
 });
 
 // Every error the core can return.

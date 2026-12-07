@@ -12,5 +12,8 @@ export const getChapter = (
   Effect.gen(function* () {
     const repo = yield* BibleRepository;
     const chapter = yield* repo.getChapter(translationId, ref.book, ref.chapter);
-    return { reference: ref, verses: chapter.verses };
+    // The chapter's source (the cache tier) goes with the passage.
+    return chapter.source === undefined
+      ? { reference: ref, verses: chapter.verses }
+      : { reference: ref, verses: chapter.verses, source: chapter.source };
   });
