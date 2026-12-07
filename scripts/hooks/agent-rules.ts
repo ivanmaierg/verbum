@@ -55,6 +55,7 @@ export function parseShell(input: string): Parsed {
   let raw = "";
   let inWord = false;
   let skipNext = false; // the target of a redirection
+  const heredocs: Array<{ delimiter: string; stripTabs: boolean }> = [];
 
   const endWord = () => {
     if (!inWord) return;
@@ -150,6 +151,18 @@ export function parseShell(input: string): Parsed {
       endWord();
     } else if (c === "\n" || c === ";") {
       endPipeline();
+      if (c === "\n") {
+        // Skip the bodies of the here-documents opened on this line.
+        for (const doc of heredocs) {
+          for (;;) {
+            const end = input.indexOf("\n", i + 1);
+            const line = input.slice(i + 1, end === -1 ? input.length : end);
+            i = end === -1 ? input.length : end;
+            if ((doc.stripTabs ? line.replace(/^\t+/, "") : line) === doc.delimiter || end === -1) break;
+          }
+        }
+        heredocs.length = 0;
+      }
     } else if (c === "&") {
       if (next === "&") i++;
       else if (next === ">") {
@@ -168,6 +181,32 @@ export function parseShell(input: string): Parsed {
         if (next === "&") i++;
         endCommand();
       }
+    } else if (c === "<" && next === "<" && input[i + 2] !== "<") {
+      // A here-document: its body is data, not commands. Read the delimiter
+      // now; the body starts after the end of this line.
+      endWord();
+      let j = i + 2;
+      let stripTabs = false;
+      if (input[j] === "-") {
+        stripTabs = true;
+        j++;
+      }
+      while (input[j] === " " || input[j] === "\t") j++;
+      let delimiter = "";
+      while (j < input.length && !/[\s;|&<>()]/.test(input[j]!)) {
+        const d = input[j]!;
+        if (d === "'" || d === '"') {
+          const end = input.indexOf(d, j + 1);
+          const stop = end === -1 ? input.length : end;
+          delimiter += input.slice(j + 1, stop);
+          j = stop + 1;
+        } else {
+          if (d !== "\\") delimiter += d;
+          j++;
+        }
+      }
+      heredocs.push({ delimiter, stripTabs });
+      i = j - 1;
     } else if (c === ">" || c === "<") {
       // A redirection: drop it and its target. A digit before it (2>) is
       // part of it.
@@ -205,6 +244,9 @@ const DELETERS = new Set(["rm", "rmdir", "unlink"]);
 
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
+// Options of env, sudo and doas that take a value as the next word.
+const WRAPPER_VALUE_FLAGS = new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "-S"]);
+
 // The command without leading assignments and wrappers (env, sudo, ...).
 export function unwrap(words: ReadonlyArray<string>): string[] {
   let i = 0;
@@ -214,7 +256,11 @@ export function unwrap(words: ReadonlyArray<string>): string[] {
     const name = basename(rest[i] ?? "");
     if (name === "env" || name === "sudo" || name === "doas") {
       i++;
-      while (i < rest.length && rest[i]!.startsWith("-")) i++;
+      while (i < rest.length && rest[i]!.startsWith("-")) {
+        // An option that takes a value (sudo -u root) skips the value too.
+        if (WRAPPER_VALUE_FLAGS.has(rest[i]!)) i++;
+        i++;
+      }
       continue;
     }
     if (name === "command" || name === "exec" || name === "nohup" || name === "time" || name === "builtin") {
@@ -254,6 +300,11 @@ const DELETE_OUTSIDE: Refusal = {
   instead: "delete only inside the repository with a literal relative path; leave other files to a person",
 };
 
+// git accepts a unique prefix of a long option (--no-verif, --mirr). A word
+// counts as `full` when it is a prefix of it with at least `min` characters.
+const abbreviates = (word: string, full: string, min: number): boolean =>
+  word.length >= min && !word.includes("=") && full.startsWith(word);
+
 // Short options of git commit that take a value: a cluster stops there.
 const COMMIT_VALUE_FLAGS = new Set(["m", "F", "c", "C", "t"]);
 
@@ -272,7 +323,7 @@ function gitRefusals(args: ReadonlyArray<string>): Refusal[] {
   const sub = args[i];
   const rest = args.slice(i + 1);
   if (sub === "commit" || sub === "merge" || sub === "push") {
-    if (rest.includes("--no-verify")) out.push(NO_VERIFY);
+    if (rest.some((a) => abbreviates(a, "--no-verify", 7))) out.push(NO_VERIFY);
   }
   if (sub === "commit") {
     for (const a of rest) {
@@ -287,9 +338,9 @@ function gitRefusals(args: ReadonlyArray<string>): Refusal[] {
     const positional: string[] = [];
     for (let j = 0; j < rest.length; j++) {
       const a = rest[j]!;
-      if (a === "--force" || a.startsWith("--force-with-lease") || a === "--force-if-includes") out.push(FORCE_PUSH);
+      if (a.startsWith("--force") || abbreviates(a, "--force", 5)) out.push(FORCE_PUSH);
       else if (/^-[A-Za-z]+$/.test(a) && a.includes("f")) out.push(FORCE_PUSH);
-      else if (a === "--mirror") out.push(MIRROR);
+      else if (abbreviates(a, "--mirror", 4)) out.push(MIRROR);
       else if (a === "-o" || a === "--push-option" || a === "--repo" || a === "--receive-pack" || a === "--exec") j++;
       else if (!a.startsWith("-")) positional.push(a);
     }
@@ -304,14 +355,23 @@ function gitRefusals(args: ReadonlyArray<string>): Refusal[] {
   return out;
 }
 
-// A read of core.hooksPath is fine; anything else that names it is not.
+// A change of core.hooksPath: git config with that key (a read is fine), git
+// -c core.hooksPath=..., or a GIT_CONFIG_* setting that names it. Other
+// commands that only mention it (grep, rg) pass.
 function hooksPathRefusal(words: ReadonlyArray<string>): Refusal | null {
-  if (!words.some((w) => /core\.hookspath/i.test(w))) return null;
+  const names = (w: string) => /core\.hookspath/i.test(w);
+  if (!words.some(names)) return null;
   const cmd = unwrap(words);
-  const readOnly =
-    basename(cmd[0] ?? "") === "git" &&
-    cmd.includes("config") &&
-    cmd.some((w) => w === "--get" || w === "--get-all" || w === "get" || w === "--list" || w === "-l");
+  const before = words.slice(0, words.length - cmd.length);
+  if (before.some((w) => /^GIT_CONFIG/.test(w) && names(w))) return HOOKS_PATH;
+  if (basename(cmd[0] ?? "") !== "git") return null;
+  const args = cmd.slice(1);
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "-c" && names(args[i + 1] ?? "")) return HOOKS_PATH;
+    if (/^-c./.test(args[i]!) && names(args[i]!)) return HOOKS_PATH;
+  }
+  if (!args.includes("config")) return null;
+  const readOnly = args.some((w) => ["--get", "--get-all", "--get-regexp", "get", "--list", "-l"].includes(w));
   return readOnly ? null : HOOKS_PATH;
 }
 
@@ -319,7 +379,7 @@ function hooksPathRefusal(words: ReadonlyArray<string>): Refusal | null {
 function deleteRefusal(
   cmd: ReadonlyArray<string>,
   raw: ReadonlyArray<string>,
-  cwd: string,
+  cwd: string | undefined,
   root: string,
   real: (path: string) => string,
 ): Refusal | null {
@@ -334,7 +394,9 @@ function deleteRefusal(
     if (options && target.startsWith("-")) continue;
     const text = raw[j + offset] ?? target;
     if (/[$`*?~[]/.test(text) || target === "") return DELETE_OUTSIDE;
-    const full = real(isAbsolute(target) ? target : resolve(cwd, target));
+    // After a cd to a place that cannot be read, a relative target is unknown.
+    if (!isAbsolute(target) && cwd === undefined) return DELETE_OUTSIDE;
+    const full = real(isAbsolute(target) ? target : resolve(cwd!, target));
     const rel = relative(real(root), full);
     if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return DELETE_OUTSIDE;
   }
@@ -353,11 +415,20 @@ export function shellRefusals(command: string, context: ShellContext, depth = 0)
   if (depth > 3) return [];
   const parsed = parseShell(command);
   const out: Refusal[] = [];
+  // The folder later commands run in: a cd moves it; undefined after a cd
+  // to a place that cannot be read (a variable, ~, cd -).
+  let cwd: string | undefined = context.cwd;
   for (const pipeline of parsed.pipelines) {
     let fetched = false;
     for (const simple of pipeline) {
       const cmd = unwrap(simple.words);
       const name = basename(cmd[0] ?? "");
+      if (name === "cd" || name === "pushd" || name === "popd") {
+        const target = cmd[1];
+        const text = simple.raw[simple.raw.length - cmd.length + 1] ?? "";
+        const plain = name !== "popd" && target !== undefined && target !== "-" && !/[$`*?~[]/.test(text);
+        cwd = plain && cwd !== undefined ? resolve(cwd, target) : plain && isAbsolute(target) ? target : undefined;
+      }
       const hooks = hooksPathRefusal(simple.words);
       if (hooks !== null) out.push(hooks);
       if (name === "git") out.push(...gitRefusals(cmd.slice(1)));
@@ -371,7 +442,7 @@ export function shellRefusals(command: string, context: ShellContext, depth = 0)
       }
       if (name === "eval") out.push(...shellRefusals(cmd.slice(1).join(" "), context, depth + 1));
       if (DELETERS.has(name)) {
-        const refusal = deleteRefusal(cmd, simple.raw, context.cwd, context.root, context.realPath ?? ((p) => p));
+        const refusal = deleteRefusal(cmd, simple.raw, cwd, context.root, context.realPath ?? ((p) => p));
         if (refusal !== null) out.push(refusal);
       }
     }

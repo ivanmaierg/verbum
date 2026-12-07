@@ -105,6 +105,42 @@ describe("a delete outside the repository", () => {
   });
 });
 
+describe("review follow-up of the agent hooks", () => {
+  it("refuses abbreviated long options that git accepts, and passes other options", () => {
+    expect(refused("git commit --no-verif -m x")).toEqual([expect.stringContaining("--no-verify")]);
+    expect(refused("git push --no-ver origin main")).toEqual([expect.stringContaining("--no-verify")]);
+    expect(refused("git push --forc origin main")).toEqual([expect.stringContaining("force push")]);
+    expect(refused("git push --mirr origin")).toEqual([expect.stringContaining("--mirror")]);
+    expect(refused("git merge --no-verify-signatures topic")).toEqual([]);
+    expect(refused("git push --follow-tags origin main")).toEqual([]);
+  });
+
+  it("reads a here-document body as data, and still checks the commands after it", () => {
+    const body = ["cat <<'EOF' > notes.md", "rm -rf /", "git push --force", "EOF", "git status"].join("\n");
+    expect(refused(body)).toEqual([]);
+    const tabbed = ["cat <<-EOF", "\tgit push -f", "\tEOF", "git push -f origin main"].join("\n");
+    expect(refused(tabbed)).toEqual([expect.stringContaining("force push")]);
+  });
+
+  it("follows cd: a delete after cd to another place is outside, after cd inside it is not", () => {
+    expect(refused("cd /tmp && rm -rf build")).toEqual([expect.stringContaining("outside the repository")]);
+    expect(refused("cd $HOME && rm -rf x")).toEqual([expect.stringContaining("outside the repository")]);
+    expect(refused("cd src && rm old.ts")).toEqual([]);
+    expect(refused("cd src && rm ../old.ts")).toEqual([]);
+  });
+
+  it("passes a search that only mentions the hooks setting", () => {
+    expect(refused("grep -rn core.hooksPath scripts/")).toEqual([]);
+    expect(refused("rg 'core.hooksPath' CONTRIBUTING.md")).toEqual([]);
+    expect(refused("env GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_COUNT=1 git commit -m x")).toEqual([expect.stringContaining("core.hooksPath")]);
+  });
+
+  it("reads the value of a wrapper option: sudo -u root rm is still a delete", () => {
+    expect(refused("sudo -u root rm -rf /etc/x")).toEqual([expect.stringContaining("outside the repository")]);
+    expect(refused("env -u FOO rm -rf dist")).toEqual([]);
+  });
+});
+
 // ── agent.ts as Claude Code runs it ────────────────────────────────────────
 
 const scratch: string[] = [];
@@ -218,6 +254,53 @@ describe("agent.ts pre-file", () => {
     expect(p.exitCode).toBe(2);
     expect(p.stderr.toString()).toContain("a private term (line 1 of ~/.config/repo-security/private-terms.txt)");
     expect(p.stderr.toString().toLowerCase()).not.toContain("quillfeather");
+  });
+});
+
+describe("agent.ts edge cases", () => {
+  it("refuses input that is not JSON and an unknown command, and passes outside any repository", () => {
+    const dir = repo();
+    const run = (args: string[], stdin: string, cwd: string, project?: string) => {
+      const p = Bun.spawnSync(["bun", join(HOOKS, "agent.ts"), ...args], {
+        cwd,
+        env: { ...withoutGitVariables(process.env), CLAUDE_PROJECT_DIR: project ?? cwd, HOME: emptyHome },
+        stdin: new TextEncoder().encode(stdin),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      return { code: p.exitCode, err: p.stderr.toString() };
+    };
+    expect(run(["pre-shell"], "not json", dir)).toEqual({ code: 2, err: expect.stringContaining("not JSON") });
+    expect(run(["later"], "{}", dir)).toEqual({ code: 2, err: expect.stringContaining("unknown command") });
+    const outside = mkdtempSync(join(tmpdir(), "verbum-agent-outside-"));
+    scratch.push(outside);
+    expect(run(["pre-shell"], JSON.stringify({ cwd: outside, tool_input: { command: "git push -f" } }), outside).code).toBe(0);
+  });
+
+  it("reports a gitleaks failure as a failure, not as a secret", () => {
+    const dir = repo();
+    const fake = join(dir, "fake-gitleaks");
+    const version = pinnedGitleaksVersion(readFileSync(join(HOOKS, "install.sh"), "utf8"));
+    writeFileSync(fake, `#!/bin/sh\nif [ "$1" = version ]; then echo ${version}; exit 0; fi\nexit 3\n`, { mode: 0o755 });
+    const p = Bun.spawnSync(["bun", join(HOOKS, "agent.ts"), "pre-file"], {
+      cwd: dir,
+      env: { ...withoutGitVariables(process.env), CLAUDE_PROJECT_DIR: dir, HOME: emptyHome, VERBUM_GITLEAKS: fake },
+      stdin: new TextEncoder().encode(JSON.stringify({ cwd: dir, tool_name: "Write", tool_input: { file_path: join(dir, "a.ts"), content: "x" } })),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(p.exitCode).toBe(2);
+    expect(p.stderr.toString()).toContain("gitleaks did not finish (exit code 3)");
+    expect(p.stderr.toString()).not.toContain("possible secret");
+  });
+
+  it("checks a tracked file even when an ignore pattern matches it", () => {
+    const dir = repo();
+    mkdirSync(join(dir, "ignored"), { recursive: true });
+    writeFileSync(join(dir, "ignored", "kept.md"), "kept\n");
+    Bun.spawnSync(["git", "add", "-f", "ignored/kept.md"], { cwd: dir, env: { ...withoutGitVariables(process.env), GIT_CONFIG_GLOBAL: "/dev/null" } });
+    const r = hook("pre-file", dir, { tool_name: "Write", tool_input: { file_path: join(dir, "ignored", "kept.md"), content: `p = "${home("alice")}"` } });
+    expect(r.code).toBe(2);
   });
 });
 

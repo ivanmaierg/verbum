@@ -53,7 +53,9 @@ function trackedPath(root: string, file: string): string | undefined {
   const full = realPath(isAbsolute(file) ? file : resolve(root, file));
   const rel = relative(realpathSync(root), full);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined;
-  if (git(root, "check-ignore", "-q", "--no-index", "--", rel).code === 0) return undefined;
+  // A tracked file is checked even when an ignore pattern matches it.
+  const tracked = git(root, "ls-files", "--error-unmatch", "--", rel).code === 0;
+  if (!tracked && git(root, "check-ignore", "-q", "--no-index", "--", rel).code === 0) return undefined;
   return rel;
 }
 
@@ -83,8 +85,16 @@ function secretFindings(root: string, text: string): string[] {
   const out = p.stdout.toString() + p.stderr.toString();
   const rules = [...out.matchAll(/^RuleID:\s*(\S+)/gm)].map((m) => m[1]);
   const lines = [...out.matchAll(/^Line:\s*(\d+)/gm)].map((m) => m[1]);
-  const found = rules.map((rule, i) => `line ${lines[i] ?? "?"}: a possible secret (gitleaks rule ${rule})`);
-  return found.length > 0 ? found : ["a possible secret (gitleaks)"];
+  // Exit 1 with findings is a secret. Anything else is gitleaks failing: say
+  // so, and print no output (it could hold the text).
+  if (p.exitCode !== 1 || rules.length === 0) {
+    throw new HookFailure(
+      `gitleaks did not finish (exit code ${p.exitCode ?? "none"})`,
+      [],
+      "run `bun run hooks:install` to reinstall the pinned gitleaks, then try again",
+    );
+  }
+  return rules.map((rule, i) => `line ${lines[i] ?? "?"}: a possible secret (gitleaks rule ${rule})`);
 }
 
 function contentFindings(root: string, text: string): string[] {
