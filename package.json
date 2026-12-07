@@ -31,7 +31,7 @@
   },
   "type": "module",
   "scripts": {
-    "test": "bun test",
+    "test": "bun test ./src ./tests",
     "typecheck": "tsc --noEmit -p .",
     "build": "bun build --compile src/index.ts --outfile verbum",
     "dev": "bun run src/index.ts",
