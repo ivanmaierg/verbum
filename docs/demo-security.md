@@ -242,5 +242,5 @@ These need Ivan's Vercel account. Nothing here was verified.
 
 - Everything in the list above.
 - The browser terminal's swallowed sequences have no automated browser test.
-- On Linux only the tests of the bridge and of the server ran (69 tests in a container, arm64, and the full site job in CI on x64). verbum's TUI did not run on Linux in Part 1: the local browser run was on macOS.
+- On Linux only the tests of the bridge and of the server ran (69 tests in a container, arm64, and the full site job in CI on x64). The compiled verbum also started its TUI on Linux once: x86_64, glibc 2.41, in a container under emulation, in a pseudo-terminal; the welcome screen was drawn and no error was printed. That is not the sandbox image (Amazon Linux), so open point 2 stays open. The browser runs were on macOS.
 - During one local browser run, keys arrived in the terminal that the test did not send. The browser was shared with other tools on this machine and its pages were closed several times from outside. Later runs used a private headless Chrome and showed no such keys. The cause was not found.
