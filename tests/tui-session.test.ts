@@ -101,6 +101,13 @@ describe("TUI session (Ivan, option B)", () => {
 // Existing behavior kept by the preferences hardening (review of PR #31): a
 // real preferences.json reopens the last translation and position, and the
 // picker lists the saved favorites first.
+// The rows of an overlay's list: the frame rows between its two inner rules.
+const overlayListRows = (frame: string) => {
+  const framed = frame.split("\n").filter((l) => l.includes("║"));
+  const rules = framed.flatMap((l, i) => (l.includes("║  ──") ? [i] : []));
+  return framed.slice((rules[0] ?? -1) + 1, rules[1] ?? framed.length);
+};
+
 describe("TUI over a real preferences.json", () => {
   it("reopens the last translation and position, and lists the favorites first", async () => {
     const dir = mkdtempSync(join(tmpdir(), "verbum-tui-prefs-"));
@@ -143,8 +150,9 @@ describe("TUI over a real preferences.json", () => {
       expect(result.reopened).toContain("IOANNES · III");
       expect(result.reopened).toContain("King James Version");
       expect(result.reopened).toMatch(/☞\s+2  verse 2/);
-      const firstRow = result.picker.split("\n").find((l) => l.includes("☞"));
-      expect(firstRow).toContain("☞ ★ World English Bible");
+      const firstRow = overlayListRows(result.picker)[0];
+      expect(firstRow).toContain("★ WEB");
+      expect(firstRow).toContain("World English Bible");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

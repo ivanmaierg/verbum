@@ -153,6 +153,31 @@ describe("themeFor (the styles a view spreads into an element)", () => {
     }
   });
 
+  it("the selected row is the signal color behind text in the terminal's ground color", () => {
+    const fresco = themeFor("fresco", "truecolor").selection;
+    expect(fresco.bg?.toInts().slice(0, 3)).toEqual([0x5f, 0xe8, 0xd2]);
+    expect(fresco.fg.toInts().slice(0, 3)).toEqual([0x1e, 0x1e, 0x1e]);
+    const incunable = themeFor("incunable", "truecolor").selection;
+    expect(incunable.bg?.toInts().slice(0, 3)).toEqual([0x00, 0x66, 0x5f]);
+    expect(incunable.fg.toInts().slice(0, 3)).toEqual([0xff, 0xff, 0xff]);
+    // The text on the selection is as readable as the signal on the ground.
+    expect(contrastRatio(PALETTES.fresco.signal, TESTED_BACKGROUNDS.fresco[0]!)).toBeGreaterThanOrEqual(4.2);
+    expect(contrastRatio(PALETTES.incunable.signal, TESTED_BACKGROUNDS.incunable[0]!)).toBeGreaterThanOrEqual(4.2);
+  });
+
+  it("without colors the selected row is inverse video, with no color", () => {
+    const s = themeFor("fresco", "none").selection;
+    expect(s.attributes).toBe(TextAttributes.INVERSE);
+    expect(s.fg.intent).toBe("default");
+    expect(s.bg).toBeUndefined();
+  });
+
+  it("with 16 colors the selected row uses palette slots only", () => {
+    const s = themeFor("incunable", "ansi16").selection;
+    expect(s.fg.intent).toBe("indexed");
+    expect(s.bg?.intent).toBe("indexed");
+  });
+
   it("the same theme is built once", () => {
     expect(themeFor("fresco", "truecolor")).toBe(themeFor("fresco", "truecolor"));
   });

@@ -7,6 +7,7 @@ import type { Translation, TranslationId } from "@/domain/translations";
 // The state and action types come from their Schemas (reader-state.ts).
 import type { ReaderAction, ReaderState } from "@/tui/reader/reader-state";
 import { fixedPages, pageEndFor, pageStartFor, type Paginate } from "@/tui/reader/reader-layout";
+import { bookPartOf, paletteItems, type PaletteCommandId, type PaletteItem } from "@/tui/reader/palette-items";
 
 export type { ReaderAction, ReaderState, TranslationPickerSubState } from "@/tui/reader/reader-state";
 
@@ -54,6 +55,47 @@ export function withTranslation<T extends TranslationFields>(base: T, src: Trans
   return { ...base, translationId: src.translationId, translationName: src.translationName };
 }
 
+type Awaiting = Extract<ReaderState, { kind: "awaiting" }>;
+
+// paletteItemsOf — the palette's rows (References, Books, Commands) for a
+// palette in its book phase; empty for every other state. The selection
+// (selectedIndex) is an index into this list.
+export function paletteItemsOf(state: ReaderState): PaletteItem[] {
+  if (state.kind !== "awaiting" || state.phase !== "book") return [];
+  return paletteItems(state.query, state.suggestions, state.returnTo?.kind === "loaded");
+}
+
+// selectedPaletteCommand — the command on the palette's selected row, if the
+// row is a command. The app runs "quit" itself: the reducer cannot exit.
+export function selectedPaletteCommand(state: ReaderState): PaletteCommandId | undefined {
+  if (state.kind !== "awaiting") return undefined;
+  const item = paletteItemsOf(state)[state.selectedIndex];
+  return item?.kind === "command" ? item.id : undefined;
+}
+
+// A new query in the book phase: the book suggestions for its book part, and
+// the top row selected (fzf-style), except for an empty query: Enter on an
+// empty palette must not run a command.
+const withQuery = (s: Awaiting, query: string): Awaiting => {
+  const next: Awaiting = {
+    ...s,
+    query,
+    parseError: null,
+    suggestions: suggestBooks(bookPartOf(query)),
+    selectedIndex: -1,
+    phase: "book",
+    bookChosen: null,
+    chapters: [],
+  };
+  return query.trim() !== "" && paletteItemsOf(next).length > 0 ? { ...next, selectedIndex: 0 } : next;
+};
+
+// The chapter grid of a book (the palette's second phase).
+const chapterPhaseOf = (s: Awaiting, chosen: Awaiting["suggestions"][number]): Awaiting => {
+  const chapters = Array.from({ length: chaptersForBook(chosen.canonical) }, (_, i) => i + 1);
+  return { ...s, phase: "chapter", bookChosen: chosen, chapters, selectedIndex: 0, suggestions: [], query: `${chosen.displayName} ` };
+};
+
 const handlers = {
   QueryTyped: (s: ReaderState, a: Extract<ReaderAction, { type: "QueryTyped" }>): ReaderState => {
     if (s.kind !== "awaiting") return s;
@@ -81,19 +123,9 @@ const handlers = {
         }
       }
     }
-    // Book phase: re-suggest and auto-highlight the top match so Tab/Enter
-    // accept the obvious choice without arrow-down first (fzf-style).
-    const suggestions = suggestBooks(a.query);
-    return {
-      ...s,
-      query: a.query,
-      parseError: null,
-      suggestions,
-      selectedIndex: suggestions.length > 0 ? 0 : -1,
-      phase: "book",
-      bookChosen: null,
-      chapters: [],
-    };
+    // Book phase: list what the query can open and highlight the top row, so
+    // Tab and Enter accept the obvious choice without arrow-down first.
+    return withQuery(s, a.query);
   },
 
   QuerySubmitted: (s: ReaderState, _a: Extract<ReaderAction, { type: "QuerySubmitted" }>): ReaderState => {
@@ -117,17 +149,24 @@ const handlers = {
         ...seedTranslation,
       };
     }
-    // Book phase: try parseReference; on failure, fall back to picking the
-    // highlighted suggestion so "john" + Enter enters chapter phase for John.
-    const result = parseReference(s.query);
-    if (result.ok) return { kind: "loading", ref: result.value, intent: "view", ...seedTranslation };
-    if (s.suggestions.length > 0 && s.selectedIndex >= 0) {
-      const chosen = s.suggestions[s.selectedIndex];
-      const n = chaptersForBook(chosen.canonical);
-      const chapters = Array.from({ length: n }, (_, i) => i + 1);
-      return { ...s, phase: "chapter", bookChosen: chosen, chapters, selectedIndex: 0, suggestions: [], query: `${chosen.displayName} ` };
+    // Book phase: Enter acts on the selected row. With no row selected, the
+    // query itself is tried as a reference.
+    const item = paletteItemsOf(s)[s.selectedIndex];
+    if (item === undefined || item.kind === "reference") {
+      const result = parseReference(item === undefined ? s.query : item.query);
+      return result.ok
+        ? { kind: "loading", ref: result.value, intent: "view", ...seedTranslation }
+        : { ...s, parseError: result.error };
     }
-    return { ...s, parseError: result.error };
+    if (item.kind === "book") return chapterPhaseOf(s, item.suggestion);
+    // Commands. Quit is run by the app (the reducer has no way to exit).
+    if (item.id === "switch-translation" && s.returnTo?.kind === "loaded") {
+      return {
+        ...s.returnTo,
+        translationPicker: { status: "loading", query: "", items: [], visibleItems: [], selectedIndex: 0, favorites: [] },
+      };
+    }
+    return s;
   },
 
   PassageFetched: (s: ReaderState, a: Extract<ReaderAction, { type: "PassageFetched" }>, paginate: Paginate): ReaderState => {
@@ -205,26 +244,27 @@ const handlers = {
     return { ...s, pageStartIndex: newPageStart, cursorIndex: newPageStart };
   },
 
+  // Down and Up move through the palette's rows (every section).
   SuggestionMovedDown: (s: ReaderState, _a: Extract<ReaderAction, { type: "SuggestionMovedDown" }>): ReaderState => {
-    if (s.kind !== "awaiting" || s.suggestions.length === 0) return s;
-    const next = Math.min(s.selectedIndex + 1, s.suggestions.length - 1);
-    return { ...s, selectedIndex: next };
+    const count = paletteItemsOf(s).length;
+    if (s.kind !== "awaiting" || count === 0) return s;
+    return { ...s, selectedIndex: Math.min(s.selectedIndex + 1, count - 1) };
   },
 
   SuggestionMovedUp: (s: ReaderState, _a: Extract<ReaderAction, { type: "SuggestionMovedUp" }>): ReaderState => {
-    if (s.kind !== "awaiting" || s.suggestions.length === 0) return s;
-    const next = Math.max(s.selectedIndex - 1, 0);
-    return { ...s, selectedIndex: next };
+    if (s.kind !== "awaiting" || paletteItemsOf(s).length === 0) return s;
+    return { ...s, selectedIndex: Math.max(s.selectedIndex - 1, 0) };
   },
 
   SuggestionAccepted: (s: ReaderState, _a: Extract<ReaderAction, { type: "SuggestionAccepted" }>): ReaderState => {
     if (s.kind !== "awaiting" || s.selectedIndex < 0) return s;
     const seedTranslation: TranslationFields = { translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
     if (s.phase === "book") {
-      const chosen = s.suggestions[s.selectedIndex];
-      const n = chaptersForBook(chosen.canonical);
-      const chapters = Array.from({ length: n }, (_, i) => i + 1);
-      return { ...s, phase: "chapter", bookChosen: chosen, chapters, selectedIndex: 0, suggestions: [], query: `${chosen.displayName} ` };
+      // Tab completes the selected row: a book opens its chapter grid, a
+      // reference becomes the query, a command is left alone.
+      const item = paletteItemsOf(s)[s.selectedIndex];
+      if (item === undefined || item.kind === "command") return s;
+      return item.kind === "book" ? chapterPhaseOf(s, item.suggestion) : withQuery(s, item.query);
     }
     if (s.phase === "chapter") {
       if (s.bookChosen === null) return s;
@@ -241,10 +281,8 @@ const handlers = {
 
   BookChosen: (s: ReaderState, _a: Extract<ReaderAction, { type: "BookChosen" }>): ReaderState => {
     if (s.kind !== "awaiting" || s.phase !== "book" || s.selectedIndex < 0) return s;
-    const chosen = s.suggestions[s.selectedIndex];
-    const n = chaptersForBook(chosen.canonical);
-    const chapters = Array.from({ length: n }, (_, i) => i + 1);
-    return { ...s, phase: "chapter", bookChosen: chosen, chapters, selectedIndex: 0, suggestions: [], query: `${chosen.displayName} ` };
+    const item = paletteItemsOf(s)[s.selectedIndex];
+    return item?.kind === "book" ? chapterPhaseOf(s, item.suggestion) : s;
   },
 
   ChapterChosen: (s: ReaderState, _a: Extract<ReaderAction, { type: "ChapterChosen" }>): ReaderState => {

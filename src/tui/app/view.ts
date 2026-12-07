@@ -6,7 +6,7 @@ import type { readerView } from "@/tui/app/reader-view";
 import type { welcomeView } from "@/tui/app/welcome-view";
 
 export type { ScreenSize } from "@/tui/app/view-kit";
-export { readerView, pickerColumns } from "@/tui/app/reader-view";
+export { readerView } from "@/tui/app/reader-view";
 export { welcomeView, bookVerseRows, BOOK_WIDTH } from "@/tui/app/welcome-view";
 
 // screen — the root of every view: the backdrop, then the content.

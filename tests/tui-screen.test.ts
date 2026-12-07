@@ -79,6 +79,13 @@ const SIZES: ReadonlyArray<readonly [number, number]> = [
   [96, 32],
 ];
 
+// The rows of an overlay's list: the frame rows between its two inner rules.
+const overlayListRows = (frame: string) => {
+  const framed = frame.split("\n").filter((l) => l.includes("║"));
+  const rules = framed.flatMap((l, i) => (l.includes("║  ──") ? [i] : []));
+  return framed.slice((rules[0] ?? -1) + 1, rules[1] ?? framed.length);
+};
+
 describe("TUI colors", () => {
   // Defect A1: the text was emitted as rgb(255,255,255), unreadable on a
   // light terminal. Base text uses the terminal's default foreground.
@@ -173,7 +180,7 @@ describe("TUI fits the terminal", () => {
       expect(rows[rows.length - 1]).toContain("q quit");
     });
 
-    it(`translation picker at ${width}x${height}: the key hints stay on screen`, async () => {
+    it(`translation picker at ${width}x${height}: the whole overlay is on screen, over the page`, async () => {
       const frame = await runAt(width, height, (app) =>
         Effect.gen(function* () {
           yield* openJohn3(app);
@@ -183,7 +190,12 @@ describe("TUI fits the terminal", () => {
       );
       const rows = usedRows(frame);
       expect(rows.length).toBeLessThanOrEqual(height);
-      expect(rows[rows.length - 1]).toContain("Esc");
+      // The overlay: its title, its key hints and its bottom border.
+      expect(frame).toContain("TRANSLATIONES");
+      expect(frame).toContain("esc close");
+      expect(rows.findIndex((row) => row.includes("╝"))).toBeGreaterThan(0);
+      // The page behind: its HUD is still the last row.
+      expect(rows[rows.length - 1]).toContain("q quit");
     });
   }
 
@@ -202,7 +214,9 @@ describe("TUI fits the terminal", () => {
       }),
     );
     expect(frame).toContain("☞141");
-    expect(usedRows(frame).at(-1)).toContain("Pick a chapter");
+    const rows = usedRows(frame);
+    expect(rows.findIndex((row) => row.includes("╝"))).toBeGreaterThan(0);
+    expect(rows.findIndex((row) => row.includes("╝"))).toBeLessThan(19);
   });
 
   it("every verse of the chapter is reachable with the cursor at 60x20", async () => {
@@ -231,15 +245,108 @@ describe("palette", () => {
         yield* app.pressArrow("down");
         yield* app.settle;
         yield* app.pressKey("/");
-        const palette = yield* frameWith(app, "Type a reference");
+        const palette = yield* frameWith(app, "INDEX");
         yield* app.pressEscape;
         const back = yield* frameWith(app, "Nicodemus");
         return { palette, back };
       }),
     );
-    expect(frames.palette).toContain("Esc close");
+    expect(frames.palette).toContain("esc cancel");
+    // The chapter stays on screen behind the palette.
+    expect(frames.palette).toContain("IOANNES · III");
     expect(frames.back).toMatch(/☞\s+3  /);
-    expect(frames.back).not.toContain("Type a reference");
+    expect(frames.back).not.toContain("INDEX");
+  });
+});
+
+describe("palette (INDEX)", () => {
+  it("lists References and Books for a book and a chapter, over the dimmed chapter", async () => {
+    const frame = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        yield* app.typeText("john 3");
+        return yield* frameWith(app, "References");
+      }),
+    );
+    // The text between the frame's borders (the page shows at its sides).
+    const list = overlayListRows(frame).map((row) => row.slice(row.indexOf("║") + 1, row.lastIndexOf("║")).trim());
+    expect(list[0]).toBe("References");
+    expect(list[1]).toMatch(/^▸ John 3\s+chapter 3 of 21$/);
+    expect(list[2]).toMatch(/^1 John 3\s+chapter 3 of 5$/);
+    expect(list).toContain("Books");
+    expect(frame).not.toContain("Show keybindings"); // no keybindings view yet
+  });
+
+  it("Down then Enter opens the second reference, not the typed one", async () => {
+    const frame = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        yield* app.typeText("john 3");
+        yield* frameWith(app, "References");
+        yield* app.pressArrow("down");
+        yield* app.pressEnter;
+        // The stub API has no 1 John: the frieze names it and the HUD says so.
+        return yield* frameWith(app, "I IOANNIS · III");
+      }),
+    );
+    expect(frame).toContain("1JN·03");
+  });
+
+  it("the Switch translation command opens the translation picker over the chapter", async () => {
+    const frame = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        yield* frameWith(app, "Switch translation");
+        yield* app.pressArrow("down");
+        yield* app.pressEnter;
+        return yield* frameWith(app, "World English Bible");
+      }),
+    );
+    expect(frame).toContain("TRANSLATIONES");
+    expect(frame).not.toContain("INDEX");
+    expect(frame).toContain("IOANNES · III");
+  });
+
+  // Seen in the captures: one letter of a long verse showed beside the frame.
+  it("the overlay's rows hide the page from edge to edge: nothing shows beside the frame", async () => {
+    const frame = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        yield* app.typeText("john 3");
+        return yield* frameWith(app, "References");
+      }),
+    );
+    const framed = frame.split("\n").filter((row) => /[╔║╚]/.test(row));
+    expect(framed.length).toBeGreaterThan(8);
+    for (const row of framed) {
+      const start = row.search(/[╔║╚]/);
+      const end = Math.max(row.lastIndexOf("╗"), row.lastIndexOf("║"), row.lastIndexOf("╝"));
+      expect((row.slice(0, start) + row.slice(end + 1)).trim()).toBe("");
+    }
+  });
+
+  it("the page behind an overlay is dimmed: no signal color outside the overlay", async () => {
+    const spans = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        return app.setup.captureSpans().lines.map((line) => line.spans);
+      }),
+    );
+    const hexOf = (fg: { toInts(): number[] }) =>
+      "#" + fg.toInts().slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+    // The HUD row (the last one) and the frieze row are behind the overlay.
+    const behind = [...spans[1]!, ...spans[spans.length - 1]!].filter((s) => s.text.trim() !== "");
+    expect(behind.length).toBeGreaterThan(0);
+    for (const span of behind) expect(hexOf(span.fg)).toBe(PALETTES.fresco.dim);
   });
 });
 
@@ -256,20 +363,21 @@ describe("translation picker", () => {
   // Defect A5: the list opened on 'Auhelawa; the current one was not marked.
   it("lists the translation being read first, marked (current)", async () => {
     const frame = await openPicker(96, 32);
-    const first = frame.split("\n").find((row) => row.includes("☞"));
+    const first = overlayListRows(frame)[0];
+    expect(first).toContain("BSB");
     expect(first).toContain("Berean Standard Bible (current)");
   });
 
-  // Defect A5: rows with other scripts ran past their columns.
+  // Defect A5: rows with other scripts shifted the frame's right border.
   for (const [width, height] of SIZES) {
-    it(`every row stays inside the page, with its right margin, at ${width}x${height}`, async () => {
+    it(`every row keeps the frame's right border in place at ${width}x${height}`, async () => {
       const frame = await openPicker(width, height);
-      const rows = usedRows(frame);
-      const top = rows.findIndex((row) => row.includes("─"));
-      const list = rows.slice(top + 1, -2);
-      expect(list.length).toBeGreaterThan(5);
-      const page = displayWidth(rows[0]!.trimEnd());
-      for (const row of list) expect(displayWidth(row.trimEnd())).toBeLessThanOrEqual(page - 2);
+      // The fixture's translations, one of them in Arabic script.
+      const list = overlayListRows(frame);
+      expect(list.length).toBeGreaterThan(3);
+      // The right border of every row is at the same column.
+      const borderColumns = new Set(list.map((row) => displayWidth(row.slice(0, row.lastIndexOf("║")))));
+      expect([...borderColumns]).toHaveLength(1);
     });
   }
 });
