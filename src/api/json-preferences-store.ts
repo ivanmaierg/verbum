@@ -17,9 +17,10 @@ import {
 
 export const PREFERENCES_FILE = "preferences.json";
 
-// Version 1: { version: 1, session?, favorites? }. Both keys are optional: a
-// file from before favorites has only `session`, and a reader can favorite a
-// translation before any session.
+// Version 1: { version: 1, session?, favorites?, redLetter? }. Every key is
+// optional: a file from before favorites has only `session`, a reader can
+// favorite a translation before any session, and a file from before the red
+// letter option has no `redLetter` (the option is then off).
 //
 // Each key decodes on its own (review of PR #31): a bad `favorites` value
 // does not lose the session, and the other way round. A save replaces only
@@ -44,6 +45,9 @@ const sessionOf = (file: RawFile): Session | undefined => Option.getOrUndefined(
 // Favorite ids are non-empty strings; any other entry is dropped (R3-004).
 const favoritesOf = (file: RawFile): ReadonlyArray<string> =>
   Array.isArray(file.favorites) ? file.favorites.filter(isTranslationId) : [];
+
+// The red letter option is on only when the key is exactly true.
+const redLetterOf = (file: RawFile): boolean => file.redLetter === true;
 
 // The favorites after adding (at the end, once) or removing one id.
 const withFavorite = (ids: ReadonlyArray<string>, id: string, favorite: boolean): ReadonlyArray<string> =>
@@ -130,6 +134,8 @@ export const makeJsonPreferencesStore = (directory: string) =>
       loadFavorites: Effect.map(loadPreferences, favoritesOf),
       setFavorite: (id: string, favorite: boolean) =>
         update((prefs) => ({ ...prefs, favorites: withFavorite(favoritesOf(prefs), id, favorite) })),
+      loadRedLetter: Effect.map(loadPreferences, redLetterOf),
+      setRedLetter: (on: boolean) => update((prefs) => ({ ...prefs, redLetter: on })),
     } satisfies PreferencesStoreShape;
   });
 
@@ -137,17 +143,24 @@ export const jsonPreferencesStoreLayer = (directory: string) =>
   Layer.effect(PreferencesStore, makeJsonPreferencesStore(directory));
 
 // In memory, for tests and as the fallback when no config directory exists.
-export const memoryPreferencesStoreLayer = (initial?: Session, initialFavorites: ReadonlyArray<string> = []) =>
+export const memoryPreferencesStoreLayer = (
+  initial?: Session,
+  initialFavorites: ReadonlyArray<string> = [],
+  initialRedLetter = false,
+) =>
   Layer.effect(
     PreferencesStore,
     Effect.gen(function* () {
       const session = yield* Ref.make<Session | undefined>(initial);
       const favorites = yield* Ref.make<ReadonlyArray<string>>(initialFavorites);
+      const redLetter = yield* Ref.make(initialRedLetter);
       return {
         loadSession: Ref.get(session),
         saveSession: (value: Session) => Ref.set(session, value),
         loadFavorites: Ref.get(favorites),
         setFavorite: (id: string, favorite: boolean) => Ref.update(favorites, (ids) => withFavorite(ids, id, favorite)),
+        loadRedLetter: Ref.get(redLetter),
+        setRedLetter: (on: boolean) => Ref.set(redLetter, on),
       } satisfies PreferencesStoreShape;
     }),
   );

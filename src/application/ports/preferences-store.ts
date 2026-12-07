@@ -32,6 +32,11 @@ export interface PreferencesStoreShape {
   // applies to the file as it is now, so another verbum process that saved
   // since is not erased. Fails like saveSession.
   readonly setFavorite: (id: string, favorite: boolean) => Effect.Effect<void, PreferencesError>;
+  // The red letter option (the words of Jesus in the rubric color). Off when
+  // it was never set, or when it cannot be read.
+  readonly loadRedLetter: Effect.Effect<boolean>;
+  // Turns the option on or off. Fails like saveSession.
+  readonly setRedLetter: (on: boolean) => Effect.Effect<void, PreferencesError>;
 }
 
 export class PreferencesStore extends Context.Service<PreferencesStore, PreferencesStoreShape>()(

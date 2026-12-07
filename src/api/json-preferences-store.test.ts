@@ -289,4 +289,73 @@ describe("JSON preferences store (ADR 0008)", () => {
     for (const error of errors) expect(error._tag).toBe("PreferencesError");
     expect(existsSync(dir)).toBe(false);
   });
+
+  // The red letter option (off by default): an optional key in the same
+  // file. A file from before the option stays valid.
+  describe("red letter option", () => {
+    it("is off when there is no file, and when the file has no such key", async () => {
+      const dir = join(root, "red-letter-default");
+      expect(await withStore(dir, (store) => store.loadRedLetter)).toBe(false);
+      await withStore(dir, (store) => store.saveSession(session));
+      expect(await withStore(dir, (store) => store.loadRedLetter)).toBe(false);
+      // The option is not written until it is set.
+      expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8"))).toEqual({ version: 1, session });
+    });
+
+    it("turning it on and off is saved as the redLetter key, next to the other keys", async () => {
+      const dir = join(root, "red-letter-set");
+      await withStore(dir, (store) => store.saveSession(session));
+      await withStore(dir, (store) => addFavorites(store, ["KJV"]));
+      await withStore(dir, (store) => store.setRedLetter(true));
+      expect(await withStore(dir, (store) => store.loadRedLetter)).toBe(true);
+      expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8"))).toEqual({
+        version: 1,
+        session,
+        favorites: ["KJV"],
+        redLetter: true,
+      });
+      await withStore(dir, (store) => store.setRedLetter(false));
+      expect(await withStore(dir, (store) => store.loadRedLetter)).toBe(false);
+      expect(JSON.parse(readFileSync(join(dir, PREFERENCES_FILE), "utf8")).redLetter).toBe(false);
+    });
+
+    it("a session or favorite save keeps the option", async () => {
+      const dir = join(root, "red-letter-kept");
+      await withStore(dir, (store) => store.setRedLetter(true));
+      await withStore(dir, (store) => store.saveSession(session));
+      await withStore(dir, (store) => addFavorites(store, ["WEB"]));
+      const [on, loadedSession, favorites] = await withStore(dir, (store) =>
+        Effect.all([store.loadRedLetter, store.loadSession, store.loadFavorites]),
+      );
+      expect(on).toBe(true);
+      expect(loadedSession).toEqual(session);
+      expect(favorites).toEqual(["WEB"]);
+    });
+
+    it("a value that is not true reads as off, and the other keys still load", async () => {
+      const dir = join(root, "red-letter-bad");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, PREFERENCES_FILE), JSON.stringify({ version: 1, session, favorites: ["KJV"], redLetter: "yes" }));
+      expect(await withStore(dir, (store) => store.loadRedLetter)).toBe(false);
+      expect(await withStore(dir, (store) => store.loadSession)).toEqual(session);
+      expect(await withStore(dir, (store) => store.loadFavorites)).toEqual(["KJV"]);
+    });
+
+    it("a file that cannot be read fails the save and is left as it is", async () => {
+      if (runsAsRoot) return; // root reads every file
+      const dir = join(root, "red-letter-unreadable");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, PREFERENCES_FILE);
+      writeFileSync(file, JSON.stringify({ version: 1, session }));
+      chmodSync(file, 0o000);
+      try {
+        const error = await withStore(dir, (store) => Effect.flip(store.setRedLetter(true)));
+        expect(error._tag).toBe("PreferencesError");
+        expect(await withStore(dir, (store) => store.loadRedLetter)).toBe(false);
+      } finally {
+        chmodSync(file, 0o644);
+      }
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1, session });
+    });
+  });
 });
