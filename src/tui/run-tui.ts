@@ -29,6 +29,20 @@ export const debugLogLayer = (file: string | undefined): Layer.Layer<never> =>
         Layer.succeed(References.MinimumLogLevel, "Debug"),
       );
 
+// widthMethodOverride — the environment switch that makes OpenTUI count
+// columns the way the terminal does, or undefined to leave its detection.
+// tmux and GNU screen give every code point its own cell (wcwidth), but
+// OpenTUI assumes grapheme clusters there: a Devanagari conjunct then loses
+// characters and shifts the rest of the row (defect A5, seen in tmux 3.6a).
+// A switch the user already set wins.
+export function widthMethodOverride(env: Record<string, string | undefined>): string | undefined {
+  const forced = ["OPENTUI_FORCE_WCWIDTH", "OPENTUI_FORCE_UNICODE", "OPENTUI_FORCE_NOZWJ"].some(
+    (name) => env[name] !== undefined && env[name] !== "",
+  );
+  const multiplexer = [env.TMUX, env.STY].some((value) => value !== undefined && value !== "");
+  return !forced && multiplexer ? "OPENTUI_FORCE_WCWIDTH" : undefined;
+}
+
 export const MIN_COLUMNS = 60;
 export const MIN_ROWS = 20;
 
@@ -56,12 +70,20 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
     return;
   }
 
+  // OpenTUI reads its switches from the environment when the renderer starts.
+  const widthSwitch = widthMethodOverride(process.env);
+  if (widthSwitch !== undefined) process.env[widthSwitch] = "1";
+
   // Reopen where the reader left off (Ivan, option B): read the saved
   // session first; without one, the app starts on the welcome screen.
   const program = Effect.gen(function* () {
     const verbum = yield* Verbum;
     const resume = (yield* verbum.lastSession) ?? null;
-    yield* OpenTuiHost.run(App, { columns: process.stdout.columns ?? MIN_COLUMNS, resume });
+    yield* OpenTuiHost.run(App, {
+      columns: process.stdout.columns ?? MIN_COLUMNS,
+      rows: process.stdout.rows ?? MIN_ROWS,
+      resume,
+    });
   });
 
   await Effect.runPromise(

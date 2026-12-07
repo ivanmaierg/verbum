@@ -60,6 +60,11 @@ describe("messageForKey", () => {
     expect(messageForKey("reader", awaitingBook, "return")).toBeUndefined();
   });
 
+  // Defect A4: Escape did nothing in the palette.
+  it("palette, book phase: Esc closes the palette", () => {
+    expect(messageForKey("reader", awaitingBook, "escape")).toEqual(action("PaletteDismissed"));
+  });
+
   it("palette, chapter phase: arrows move the grid, Esc backs out, Tab accepts", () => {
     expect(messageForKey("reader", awaitingChapter, "escape")).toEqual(action("PickerBackedOut"));
     expect(messageForKey("reader", awaitingChapter, "up")).toEqual(action("ChapterGridMovedUp"));

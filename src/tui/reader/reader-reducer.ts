@@ -6,6 +6,7 @@ import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
 import type { Translation, TranslationId } from "@/domain/translations";
 // The state and action types come from their Schemas (reader-state.ts).
 import type { ReaderAction, ReaderState } from "@/tui/reader/reader-state";
+import { fixedPages, pageEndFor, pageStartFor, type Paginate } from "@/tui/reader/reader-layout";
 
 export type { ReaderAction, ReaderState, TranslationPickerSubState } from "@/tui/reader/reader-state";
 
@@ -16,17 +17,37 @@ type TranslationFields = { translationId: TranslationId; translationName: string
 const MAX_VISIBLE = 50;
 
 // recomputeVisible — the picker rows: the translations that match the query,
-// favorites first (both groups keep the list's order), at most 50.
+// favorites first, then the translation being read, then the rest (every
+// group keeps the list's order), at most 50. The list is sorted by language,
+// so without this order it opens on 'Auhelawa and Abau.
 export function recomputeVisible(
   items: Translation[],
   query: string,
   favorites: readonly TranslationId[] = [],
+  current?: TranslationId,
 ): Translation[] {
   const q = query.trim().toLowerCase();
   const matches =
     q === "" ? items : items.filter((t) => `${t.name} ${t.languageEnglishName}`.toLowerCase().includes(q));
   const isFavorite = (t: Translation) => favorites.includes(t.id);
-  return [...matches.filter(isFavorite), ...matches.filter((t) => !isFavorite(t))].slice(0, MAX_VISIBLE);
+  const isCurrent = (t: Translation) => t.id === current && !isFavorite(t);
+  return [
+    ...matches.filter(isFavorite),
+    ...matches.filter(isCurrent),
+    ...matches.filter((t) => !isFavorite(t) && !isCurrent(t)),
+  ].slice(0, MAX_VISIBLE);
+}
+
+// The default paging: pages of 15 verses. The app passes the paging of the
+// terminal instead (pages that fit its height).
+const DEFAULT_PAGES = fixedPages(VERSES_PER_PAGE);
+
+// repaginated — the same chapter and cursor under another paging (after a
+// resize): the page start moves to the page that holds the cursor.
+export function repaginated(state: ReaderState, paginate: Paginate): ReaderState {
+  if (state.kind !== "loaded") return state;
+  const pageStartIndex = pageStartFor(paginate(state.passage.verses), state.cursorIndex);
+  return pageStartIndex === state.pageStartIndex ? state : { ...state, pageStartIndex };
 }
 
 export function withTranslation<T extends TranslationFields>(base: T, src: TranslationFields): T {
@@ -109,12 +130,12 @@ const handlers = {
     return { ...s, parseError: result.error };
   },
 
-  PassageFetched: (s: ReaderState, a: Extract<ReaderAction, { type: "PassageFetched" }>): ReaderState => {
+  PassageFetched: (s: ReaderState, a: Extract<ReaderAction, { type: "PassageFetched" }>, paginate: Paginate): ReaderState => {
     if (s.kind !== "loading") return s;
     const targetVerse = s.ref.verses.start;
     const foundIndex = a.passage.verses.findIndex((v) => v.number === targetVerse);
     const cursorIndex = foundIndex >= 0 ? foundIndex : 0;
-    const pageStartIndex = Math.floor(cursorIndex / VERSES_PER_PAGE) * VERSES_PER_PAGE;
+    const pageStartIndex = pageStartFor(paginate(a.passage.verses), cursorIndex);
     const versePicker = s.intent === "pick-verse" ? { selectedIndex: 0 } : null;
     return { kind: "loaded", passage: a.passage, ref: s.ref, cursorIndex, pageStartIndex, versePicker, translationPicker: null, translationId: s.translationId, translationName: s.translationName };
   },
@@ -135,45 +156,52 @@ const handlers = {
     return { kind: "loading", ref: { ...s.ref, chapter: s.ref.chapter - 1, verses: { start: 1, end: 1 } }, intent: "view", translationId: s.translationId, translationName: s.translationName };
   },
 
-  PaletteReopened: (s: ReaderState, _a: Extract<ReaderAction, { type: "PaletteReopened" }>): ReaderState =>
-    s.kind === "loaded" || s.kind === "network-error"
-      ? { kind: "awaiting", query: "", parseError: null, suggestions: [], selectedIndex: -1, phase: "book", chapters: [], bookChosen: null }
-      : s,
-
-  CursorMovedDown: (s: ReaderState, _a: Extract<ReaderAction, { type: "CursorMovedDown" }>): ReaderState => {
-    if (s.kind !== "loaded") return s;
-    const verses = s.passage.verses;
-    const pageEnd = Math.min(s.pageStartIndex + VERSES_PER_PAGE - 1, verses.length - 1);
-    if (s.cursorIndex < pageEnd) {
-      return { ...s, cursorIndex: s.cursorIndex + 1 };
-    }
-    const nextPageStart = s.pageStartIndex + VERSES_PER_PAGE;
-    if (nextPageStart >= verses.length) return s;
-    return { ...s, pageStartIndex: nextPageStart, cursorIndex: nextPageStart };
+  // The palette remembers the view it opened over, so Escape can return to it.
+  PaletteReopened: (s: ReaderState, _a: Extract<ReaderAction, { type: "PaletteReopened" }>): ReaderState => {
+    if (s.kind !== "loaded" && s.kind !== "network-error") return s;
+    const returnTo = s.kind === "loaded" ? { ...s, versePicker: null, translationPicker: null } : s;
+    return { kind: "awaiting", query: "", parseError: null, suggestions: [], selectedIndex: -1, phase: "book", chapters: [], bookChosen: null, returnTo };
   },
 
-  CursorMovedUp: (s: ReaderState, _a: Extract<ReaderAction, { type: "CursorMovedUp" }>): ReaderState => {
+  // Escape in the palette: back to the view behind it, if there is one.
+  PaletteDismissed: (s: ReaderState, _a: Extract<ReaderAction, { type: "PaletteDismissed" }>): ReaderState =>
+    s.kind === "awaiting" && s.returnTo !== undefined ? s.returnTo : s,
+
+  // The cursor moves inside its page; past the page's last verse it opens the
+  // next page, and before its first verse the previous one.
+  CursorMovedDown: (s: ReaderState, _a: Extract<ReaderAction, { type: "CursorMovedDown" }>, paginate: Paginate): ReaderState => {
+    if (s.kind !== "loaded") return s;
+    const total = s.passage.verses.length;
+    const pageEnd = pageEndFor(paginate(s.passage.verses), s.pageStartIndex, total);
+    if (s.cursorIndex < pageEnd - 1) {
+      return { ...s, cursorIndex: s.cursorIndex + 1 };
+    }
+    if (pageEnd >= total) return s;
+    return { ...s, pageStartIndex: pageEnd, cursorIndex: pageEnd };
+  },
+
+  CursorMovedUp: (s: ReaderState, _a: Extract<ReaderAction, { type: "CursorMovedUp" }>, paginate: Paginate): ReaderState => {
     if (s.kind !== "loaded") return s;
     if (s.cursorIndex === 0 && s.pageStartIndex === 0) return s;
     if (s.cursorIndex > s.pageStartIndex) {
       return { ...s, cursorIndex: s.cursorIndex - 1 };
     }
-    const newPageStart = s.pageStartIndex - VERSES_PER_PAGE;
-    const lastVerseOfPage = Math.min(newPageStart + VERSES_PER_PAGE - 1, s.passage.verses.length - 1);
-    return { ...s, pageStartIndex: newPageStart, cursorIndex: lastVerseOfPage };
+    const previous = s.pageStartIndex - 1;
+    return { ...s, pageStartIndex: pageStartFor(paginate(s.passage.verses), previous), cursorIndex: previous };
   },
 
-  PageAdvanced: (s: ReaderState, _a: Extract<ReaderAction, { type: "PageAdvanced" }>): ReaderState => {
+  PageAdvanced: (s: ReaderState, _a: Extract<ReaderAction, { type: "PageAdvanced" }>, paginate: Paginate): ReaderState => {
     if (s.kind !== "loaded") return s;
-    const nextPageStart = s.pageStartIndex + VERSES_PER_PAGE;
-    if (nextPageStart >= s.passage.verses.length) return s;
+    const total = s.passage.verses.length;
+    const nextPageStart = pageEndFor(paginate(s.passage.verses), s.pageStartIndex, total);
+    if (nextPageStart >= total) return s;
     return { ...s, pageStartIndex: nextPageStart, cursorIndex: nextPageStart };
   },
 
-  PageRetreated: (s: ReaderState, _a: Extract<ReaderAction, { type: "PageRetreated" }>): ReaderState => {
+  PageRetreated: (s: ReaderState, _a: Extract<ReaderAction, { type: "PageRetreated" }>, paginate: Paginate): ReaderState => {
     if (s.kind !== "loaded") return s;
     if (s.pageStartIndex === 0) return s;
-    const newPageStart = s.pageStartIndex - VERSES_PER_PAGE;
+    const newPageStart = pageStartFor(paginate(s.passage.verses), s.pageStartIndex - 1);
     return { ...s, pageStartIndex: newPageStart, cursorIndex: newPageStart };
   },
 
@@ -253,10 +281,10 @@ const handlers = {
     return { ...s, versePicker: { selectedIndex: Math.max(s.versePicker.selectedIndex - 1, 0) } };
   },
 
-  VersePickerAccepted: (s: ReaderState, _a: Extract<ReaderAction, { type: "VersePickerAccepted" }>): ReaderState => {
+  VersePickerAccepted: (s: ReaderState, _a: Extract<ReaderAction, { type: "VersePickerAccepted" }>, paginate: Paginate): ReaderState => {
     if (s.kind !== "loaded" || s.versePicker === null) return s;
     const cursorIndex = s.versePicker.selectedIndex;
-    const pageStartIndex = Math.floor(cursorIndex / VERSES_PER_PAGE) * VERSES_PER_PAGE;
+    const pageStartIndex = pageStartFor(paginate(s.passage.verses), cursorIndex);
     return { ...s, cursorIndex, pageStartIndex, versePicker: null };
   },
 
@@ -297,7 +325,7 @@ const handlers = {
 
   TranslationsFetched: (s: ReaderState, a: Extract<ReaderAction, { type: "TranslationsFetched" }>): ReaderState => {
     if (s.kind !== "loaded" || s.translationPicker === null) return s;
-    const visibleItems = recomputeVisible(a.translations, "", a.favorites);
+    const visibleItems = recomputeVisible(a.translations, "", a.favorites, s.translationId);
     return {
       ...s,
       translationPicker: { status: "ready", query: "", items: a.translations, visibleItems, selectedIndex: 0, favorites: a.favorites },
@@ -311,7 +339,7 @@ const handlers = {
 
   TranslationPickerQueryTyped: (s: ReaderState, a: Extract<ReaderAction, { type: "TranslationPickerQueryTyped" }>): ReaderState => {
     if (s.kind !== "loaded" || s.translationPicker === null) return s;
-    const visibleItems = recomputeVisible(s.translationPicker.items, a.query, s.translationPicker.favorites);
+    const visibleItems = recomputeVisible(s.translationPicker.items, a.query, s.translationPicker.favorites, s.translationId);
     return { ...s, translationPicker: { ...s.translationPicker, query: a.query, visibleItems, selectedIndex: 0 } };
   },
 
@@ -348,7 +376,7 @@ const handlers = {
     const favorites = picker.favorites.includes(chosen.id)
       ? picker.favorites.filter((id) => id !== chosen.id)
       : [...picker.favorites, chosen.id];
-    const visibleItems = recomputeVisible(picker.items, picker.query, favorites);
+    const visibleItems = recomputeVisible(picker.items, picker.query, favorites, s.translationId);
     const selectedIndex = Math.max(visibleItems.findIndex((t) => t.id === chosen.id), 0);
     return { ...s, translationPicker: { ...picker, favorites, visibleItems, selectedIndex } };
   },
@@ -356,13 +384,21 @@ const handlers = {
   [K in ReaderAction["type"]]: (
     state: ReaderState,
     action: Extract<ReaderAction, { type: K }>,
+    paginate: Paginate,
   ) => ReaderState;
 };
 
-export function readerReducer(state: ReaderState, action: ReaderAction): ReaderState {
-  return (handlers[action.type] as (s: ReaderState, a: ReaderAction) => ReaderState)(
+// paginate — how the chapter splits into pages; the app passes the paging of
+// the terminal (reader-layout.ts).
+export function readerReducer(
+  state: ReaderState,
+  action: ReaderAction,
+  paginate: Paginate = DEFAULT_PAGES,
+): ReaderState {
+  return (handlers[action.type] as (s: ReaderState, a: ReaderAction, p: Paginate) => ReaderState)(
     state,
     action,
+    paginate,
   );
 }
 

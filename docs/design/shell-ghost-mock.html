@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verbum: diseño, segunda vuelta</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  body{margin:0;background:var(--background,#fff);color:var(--foreground,#171717);font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;line-height:1.5}
+  .bar{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;margin:0 0 12px}
+  .grp{display:flex;align-items:center;gap:8px}
+  .lbl{font-size:12px;color:var(--muted-foreground,#6b7280)}
+  .seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--border,#e5e5e5);border-radius:var(--radius,8px);overflow:hidden}
+  .seg button{all:unset;cursor:pointer;padding:5px 11px;font-size:13px;color:var(--foreground,#171717)}
+  .seg button+button{border-left:1px solid var(--border,#e5e5e5)}
+  .seg button:hover{background:var(--accent,#f5f5f5);color:var(--accent-foreground,#171717)}
+  .seg button[aria-pressed="true"]{background:var(--primary,#171717);color:var(--primary-foreground,#fafafa)}
+  .seg button:focus-visible{outline:2px solid var(--ring,#a3a3a3);outline-offset:-2px}
+
+  /* Fixed palettes: scoped to the terminal mock only. */
+  .theme{container-type:inline-size}
+  .theme[data-dir="fresco"]{--t-bg:#1e1e1e;--t-tx:#d4d4d4;--t-st:#a08e72;--t-dm:#978c7a;--t-au:#d9b24c;--t-ru:#e59a80;--t-la:#8eaaf5;--t-gh:#5fe8d2;--t-am:#f2a93b}
+  .theme[data-dir="fresco"][data-bg="painted"]{--t-bg:#17130f;--t-tx:#e9dfcb}
+  .theme[data-dir="incunable"]{--t-bg:#ffffff;--t-tx:#1f1f1f;--t-st:#857052;--t-dm:#6f634a;--t-au:#7d5a0c;--t-ru:#a8321e;--t-la:#2a4b9b;--t-gh:#00665f;--t-am:#8f5100}
+  .theme[data-dir="incunable"][data-bg="painted"]{--t-bg:#efe6d2;--t-tx:#2b241b}
+  .term{background:var(--t-bg);color:var(--t-tx);padding:18px 20px;border-radius:var(--radius,8px);border:1px solid var(--border,#e5e5e5);
+    font-family:'JetBrains Mono',var(--font-mono,ui-monospace,'SF Mono',Menlo,monospace);
+    font-size:clamp(8px,calc((100cqw - 46px) / 46.4),13.5px);overflow-x:auto;transition:background .25s}
+  .line{white-space:pre;height:1.24em;line-height:1.24em}
+  .term i{display:inline-block;width:1ch;text-align:center;font-style:normal}
+  .st{color:var(--t-st)} .dm{color:var(--t-dm)} .au{color:var(--t-au)} .ru{color:var(--t-ru)}
+  .la{color:var(--t-la)} .gh{color:var(--t-gh)} .am{color:var(--t-am)}
+  .vn{color:var(--t-au);opacity:.8}
+  .g2{color:color-mix(in srgb,var(--t-gh) 55%,var(--t-bg))}
+  .g3{color:color-mix(in srgb,var(--t-gh) 26%,var(--t-bg))}
+  .sel{background:var(--t-gh);color:var(--t-bg)}
+
+  .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:12px;color:var(--muted-foreground,#6b7280)}
+  .legend b{font-weight:600;color:var(--foreground,#171717)}
+  .sw{display:inline-flex;align-items:center;gap:5px}
+  .sw span{width:11px;height:11px;border-radius:3px;border:1px solid var(--border,#e5e5e5)}
+  .cap{margin:12px 0 0;max-width:72ch}
+  .cap b{font-weight:600}
+  .note{margin:6px 0 0;max-width:72ch;font-size:13px;color:var(--muted-foreground,#6b7280)}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="grp"><span class="lbl">Pantalla</span>
+    <div class="seg" data-k="screen">
+      <button data-v="reading" aria-pressed="true">Reading</button>
+      <button data-v="welcome" aria-pressed="false">Welcome</button>
+      <button data-v="palette" aria-pressed="false">Palette</button>
+      <button data-v="translations" aria-pressed="false">Translations</button>
+      <button data-v="loading" aria-pressed="false">Loading</button>
+      <button data-v="error" aria-pressed="false">Error</button>
+    </div>
+  </div>
+</div>
+<div class="bar">
+  <div class="grp"><span class="lbl">Tema</span>
+    <div class="seg" data-k="dir">
+      <button data-v="fresco" aria-pressed="true">Fresco</button>
+      <button data-v="incunable" aria-pressed="false">Incunable</button>
+    </div>
+  </div>
+  <div class="grp"><span class="lbl">Fondo</span>
+    <div class="seg" data-k="bg">
+      <button data-v="terminal" aria-pressed="true">De tu terminal</button>
+      <button data-v="painted" aria-pressed="false">Pintado</button>
+    </div>
+  </div>
+  <div class="grp"><span class="lbl">Letra roja</span>
+    <div class="seg" data-k="rubric">
+      <button data-v="off" aria-pressed="true">Apagada</button>
+      <button data-v="on" aria-pressed="false">Encendida</button>
+    </div>
+  </div>
+</div>
+
+<div class="theme" id="theme" data-dir="fresco" data-bg="terminal">
+  <div class="term" id="term" role="img" aria-label="Maqueta de la terminal de verbum"></div>
+  <div class="legend">
+    <b>Shell</b>
+    <span class="sw"><span style="background:var(--t-tx)"></span>texto</span>
+    <span class="sw"><span style="background:var(--t-st)"></span>piedra</span>
+    <span class="sw"><span style="background:var(--t-au)"></span>oro</span>
+    <span class="sw"><span style="background:var(--t-la)"></span>lapislázuli</span>
+    <span class="sw"><span style="background:var(--t-ru)"></span>rúbrica (opcional)</span>
+    <b style="margin-left:8px">Ghost</b>
+    <span class="sw"><span style="background:var(--t-gh)"></span>señal</span>
+    <span class="sw"><span style="background:var(--t-am)"></span>ámbar</span>
+  </div>
+</div>
+
+<p class="cap" id="cap"></p>
+<p class="note" id="bgnote"></p>
+
+<script>
+(function(){
+  var W=76,H=22;
+  var S=function(c,t){return [c,t];};
+  var sp=function(n){return ['',' '.repeat(Math.max(0,n))];};
+  var glen=function(l){return l.reduce(function(n,s){return n+Array.from(s[1]).length;},0);};
+  var fit=function(l){var n=glen(l);return n<W?l.concat([sp(W-n)]):l;};
+  var center=function(l){var n=glen(l),a=Math.max(0,Math.floor((W-n)/2));return fit([sp(a)].concat(l));};
+  var lr=function(a,b){return a.concat([sp(W-glen(a)-glen(b))],b);};
+  var lcr=function(a,c,b){var cn=glen(c),st=Math.floor((W-cn)/2);return a.concat([sp(st-glen(a))],c,[sp(W-st-cn-glen(b))],b);};
+  var rule=function(c,ch){return [S(c,ch.repeat(W))];};
+  var blank=function(){return [sp(W)];};
+
+  var frieze=function(){
+    return lcr([sp(1),S('au','IOANNES · III')],[S('st','E V A N G E L I V M')],[S('la','Berean Standard Bible'),sp(1)]);
+  };
+  var VERSES=[
+    [14,['Just as Moses lifted up the snake in the wilderness, so','must the Son of Man be lifted up,']],
+    [15,['that everyone who believes in Him may have eternal life.']],
+    [16,['For God so loved the world that He gave His one and only','Son, that everyone who believes in Him shall not perish','but have eternal life.']],
+    [17,['For God did not send His Son into the world to condemn the','world, but to save the world through Him.']],
+    [18,['Whoever believes in Him is not condemned, but whoever does','not believe has already been condemned, because they have','not believed in the name of God\'s one and only Son.']]
+  ];
+  function readerLines(rubric){
+    var L=[],tc=rubric?'ru':'';
+    L.push(rule('st','═'));L.push(frieze());L.push(rule('st','─'));L.push(blank());
+    VERSES.forEach(function(v,i){
+      var focus=v[0]===16;
+      v[1].forEach(function(t,j){
+        if(j===0)L.push(fit(focus?[sp(4),S('gh','☞'),sp(2),S('gh',String(v[0])),sp(2),S(tc,t)]:[sp(7),S('vn',String(v[0])),sp(2),S(tc,t)]));
+        else L.push(fit([sp(11),S(tc,t)]));
+      });
+      if(i<VERSES.length-1)L.push(blank());
+    });
+    while(L.length<H-2)L.push(blank());
+    L.push(rule('st','─'));
+    L.push(lr([sp(1),S('gh','JHN·03·016'),S('dm',' │ '),S('la','BSB'),S('dm',' │ '),S('gh','◆'),S('dm',' mem')],
+              [S('dm','↑↓ verse  [ ] page  n p chapter  / palette'),sp(1)]));
+    return L;
+  }
+
+  var WM_VERB=['██╗   ██╗███████╗██████╗ ██████╗ ','██║   ██║██╔════╝██╔══██╗██╔══██╗','██║   ██║█████╗  ██████╔╝██████╔╝',
+               '╚██╗ ██╔╝██╔══╝  ██╔══██╗██╔══██╗',' ╚████╔╝ ███████╗██║  ██║██████╔╝','  ╚═══╝  ╚══════╝╚═╝  ╚═╝╚═════╝ '];
+  var WM_VM=['██╗   ██╗███╗   ███╗','██║   ██║████╗ ████║','██║   ██║██╔████╔██║',
+             '╚██╗ ██╔╝██║╚██╔╝██║',' ╚████╔╝ ██║ ╚═╝ ██║','  ╚═══╝  ╚═╝     ╚═╝'];
+  function welcomeLines(){
+    var L=[],r;
+    for(r=0;r<H;r++)L.push(blank());
+    for(r=0;r<6;r++)L[1+r]=center([S('',WM_VERB[r]),S('au',WM_VM[r])]);
+    L[7]=fit([sp(58),S('dm','v0.1.0')]);
+    L[9]=center([S('st','─'.repeat(14)),sp(2),S('au','✦'),sp(2),S('st','─'.repeat(14))]);
+    L[11]=center([S('st','I N · P R I N C I P I O · E R A T · V E R B V M')]);
+    L[12]=center([S('dm','Ioannes I, 1')]);
+    L[15]=center([S('gh','▸ '),S('','john 3'),S('gh','▌')]);
+    L[17]=center([S('gh','↵'),S('dm',' continue John 3   ·   '),S('gh','/'),S('dm',' palette   ·   '),S('gh','q'),S('dm',' quit')]);
+    L[20]=rule('st','─');
+    L[21]=lr([sp(1),S('gh','VERBVM'),S('dm',' │ '),S('la','BSB'),S('dm',' │ '),S('gh','◆'),S('dm',' ready')],[S('dm','type a reference, then Enter'),sp(1)]);
+    return L;
+  }
+
+  var PW=58,IN=PW-2;
+  var pl=function(segs,sel){
+    var n=glen(segs),all=segs.concat([sp(IN-n)]);
+    if(sel)all=all.map(function(s){return ['sel',s[1]];});
+    return [S('st','║')].concat(all,[S('st','║')]);
+  };
+  var ptitle=function(t){var l=Math.floor((IN-t.length)/2);return [S('st','╔'+'═'.repeat(l)),S('au',t),S('st','═'.repeat(IN-l-t.length)+'╗')];};
+  var pbottom=function(){return [S('st','╚'+'═'.repeat(IN)+'╝')];};
+  var psep=function(){return pl([sp(2),S('st','─'.repeat(IN-4))]);};
+  var matte=function(lines){return lines.map(function(l){return [sp(3)].concat(l,[sp(3)]);});};
+
+  function paletteLines(){
+    var L=[];
+    L.push(ptitle(' INDEX '));
+    L.push(pl([sp(2),S('gh','▸ '),S('','john 3'),S('gh','▌')]));
+    L.push(psep());
+    L.push(pl([sp(2),S('dm','References')]));
+    L.push(pl([sp(2),S('','▸ '),S('','John 3'.padEnd(14)),S('','Gospel of John (36v)')],true));
+    L.push(pl([sp(4),S('','1 John 3'.padEnd(14)),S('dm','Epistle (24v)')]));
+    L.push(pl([]));
+    L.push(pl([sp(2),S('dm','Books')]));
+    L.push(pl([sp(4),S('','Browse John'.padEnd(14)),S('dm','chapter list')]));
+    L.push(pl([]));
+    L.push(pl([sp(2),S('dm','Commands')]));
+    L.push(pl([sp(4),S('','Switch translation')]));
+    L.push(pl([sp(4),S('','Show keybindings')]));
+    L.push(psep());
+    L.push(pl([sp(2),S('gh','⇥'),S('dm',' complete   '),S('gh','↑↓'),S('dm',' move   '),S('gh','↵'),S('dm',' open   '),S('gh','esc'),S('dm',' cancel')]));
+    L.push(pbottom());
+    return L;
+  }
+
+  function pickerLines(){
+    var L=[];
+    var rows=[['★','BSB','Berean Standard Bible (current)','English'],['★','RV1909','Reina-Valera 1909','Español'],
+              ['','KJV','King James Version','English'],['','WEB','World English Bible','English'],
+              ['','LSG','Louis Segond 1910','Français'],['','VULG','Clementine Vulgate','Latina']];
+    L.push(ptitle(' TRANSLATIONES '));
+    L.push(pl([]));
+    L.push(pl([sp(2),S('gh','▸ ▌'),S('dm','type to filter')]));
+    L.push(psep());
+    rows.forEach(function(r,i){
+      L.push(pl([sp(2),r[0]?S('au',r[0]):sp(1),sp(1),S('la',r[1].padEnd(8)),S('',r[2].padEnd(33)),S('dm',r[3])],i===1));
+    });
+    L.push(psep());
+    L.push(pl([sp(2),S('gh','⇥'),S('dm',' favorite   '),S('gh','↵'),S('dm',' switch   '),S('gh','esc'),S('dm',' close')]));
+    L.push(pbottom());
+    return L;
+  }
+
+  function handsLine(t){
+    var seg;
+    if(t<24){
+      var a=1+Math.min(11,Math.floor(t/2)),g=24-2*a;
+      seg=[S('st','─'.repeat(a)),S('gh','☞'),sp(g),S('gh','☜'),S('st','─'.repeat(a))];
+    }else{
+      seg=[S((t%2)?'au':'gh','─'.repeat(12)+'☞☜'+'─'.repeat(12))];
+    }
+    return lcr([sp(1),S('dm','IOANNES · III')],seg,[S('dm','Berean Standard Bible'),sp(1)]);
+  }
+  function loadingHud(t,tick){
+    var arrived=t>=24,dots='·'.repeat(1+((tick>>2)%3)).padEnd(3);
+    return lr([sp(1),S('gh','JHN·04·001'),S('dm',' │ '),S('la','BSB'),S('dm',' │ ')].concat(
+              arrived?[S('gh','◆'),S('dm',' mem  arrived')]:[S('am','○ net '),S('am',dots)]),
+              [S('dm','loading chapter 4'),sp(1)]);
+  }
+
+  function errorLines(){
+    var L=[],ln=function(n,segs){return fit([sp(n)].concat(segs));};
+    L.push(rule('st','═'));L.push(frieze());L.push(rule('st','─'));L.push(blank());
+    L.push(ln(7,[S('am','⚠'),sp(2),S('','Could not load this chapter.')]));
+    L.push(blank());
+    L.push(ln(10,[S('','The Bible API is unreachable, and this chapter is not in')]));
+    L.push(ln(10,[S('','the local cache yet.')]));
+    L.push(blank());
+    L.push(ln(10,[S('dm','Try')]));
+    L.push(ln(12,[S('st','•'),S('',' Check your network')]));
+    L.push(ln(12,[S('st','•'),S('',' Switch to a chapter or translation you already read')]));
+    L.push(ln(12,[S('st','•'),S('',' Run '),S('la','verbum sync BSB'),S('',' to read offline')]));
+    while(L.length<H-2)L.push(blank());
+    L.push(rule('st','─'));
+    L.push(lr([sp(1),S('gh','JHN·03'),S('dm',' │ '),S('la','BSB'),S('dm',' │ '),S('am','○ net  unreachable')],[S('dm','/ palette  q quit'),sp(1)]));
+    return L;
+  }
+
+  function grid(lines,dim){
+    var g=[],r,row,line;
+    for(r=0;r<H;r++){
+      row=[];line=lines[r]||blank();
+      line.forEach(function(s){Array.from(s[1]).forEach(function(ch){row.push({ch:ch,c:(dim&&ch!==' ')?'dm':s[0]});});});
+      while(row.length<W)row.push({ch:' ',c:''});
+      row.length=W;g.push(row);
+    }
+    return g;
+  }
+  function overlay(g,lines,r0,c0){
+    lines.forEach(function(line,i){
+      var x=c0;
+      line.forEach(function(s){Array.from(s[1]).forEach(function(ch){if(g[r0+i]&&x<W)g[r0+i][x]={ch:ch,c:s[0]};x++;});});
+    });
+  }
+
+  var LOGOS='ΕΝΑΡΧΗΗΝΟΛΟΓΟΣΚΑΙΟΛΟΓΟΣΗΝΠΡΟΣΤΟΝΘΕΟΝ';
+  var cols=[];
+  (function(){
+    var seed=11,rnd=function(){seed=(seed*16807)%2147483647;return seed/2147483647;};
+    [1,3,5,7,68,70,72,74].forEach(function(x){
+      cols.push({x:x,y:rnd()*26-4,v:0.22+rnd()*0.4,len:5+Math.floor(rnd()*8),off:Math.floor(rnd()*LOGOS.length)});
+    });
+  })();
+  function rain(g,advance){
+    var ext=g.map(function(row){
+      var a=W,b=-1;row.forEach(function(c,i){if(c.ch!==' '){if(i<a)a=i;if(i>b)b=i;}});return [a,b];
+    });
+    cols.forEach(function(c){
+      if(advance){c.y+=c.v;if(c.y-c.len>19)c.y=-Math.random()*6;}
+      var head=Math.floor(c.y),k,r;
+      for(k=0;k<c.len;k++){
+        r=head-k;if(r<0||r>19)continue;
+        if(c.x>=ext[r][0]-1&&c.x<=ext[r][1]+1)continue;
+        g[r][c.x]={ch:LOGOS[(c.off+r)%LOGOS.length],c:k===0?'gh':(k<3?'g2':'g3')};
+      }
+    });
+  }
+
+  var esc=function(ch){return ch==='&'?'&amp;':ch==='<'?'&lt;':ch==='>'?'&gt;':ch;};
+  function html(g){
+    return g.map(function(row){
+      var out='',cur=null,buf='';
+      var flush=function(){if(buf){out+=cur?'<span class="'+cur+'">'+buf+'</span>':buf;buf='';}};
+      row.forEach(function(cell){
+        if(cell.c!==cur){flush();cur=cell.c;}
+        buf+=cell.ch.charCodeAt(0)<128?esc(cell.ch):'<i>'+cell.ch+'</i>';
+      });
+      flush();
+      return '<div class="line">'+out+'</div>';
+    }).join('');
+  }
+
+  function build(screen,tick,reduced,advance,rubric){
+    var g,t;
+    if(screen==='reading')g=grid(readerLines(rubric));
+    else if(screen==='welcome'){g=grid(welcomeLines());rain(g,advance);}
+    else if(screen==='palette'){g=grid(readerLines(rubric),true);overlay(g,matte(paletteLines()),3,6);}
+    else if(screen==='translations'){g=grid(readerLines(rubric),true);overlay(g,matte(pickerLines()),4,6);}
+    else if(screen==='error')g=grid(errorLines());
+    else{
+      t=reduced?14:tick%34;
+      g=grid(readerLines(rubric),true);
+      overlay(g,[handsLine(t)],1,0);
+      overlay(g,[loadingHud(t,tick)],21,0);
+    }
+    return g;
+  }
+
+  if(typeof module!=='undefined'&&module.exports){module.exports={build:build,html:html,W:W,H:H};return;}
+
+  var CAP={
+    reading:'<b>Reading.</b> El versículo no lleva adorno: texto pleno, número en el margen y una línea en blanco entre versículos, como hoy. Lo nuevo está alrededor: friso en latín arriba y HUD abajo. El foco es la manícula ☞ y el número, en color de señal; el texto no se invierte. La letra roja queda apagada por defecto.',
+    welcome:'<b>Welcome.</b> La marca es la de siempre (figlet ANSI Shadow, dos tonos), ahora como inscripción VERBVM con el final en oro. A los costados llueve el griego de Juan 1:1 (ΕΝ ΑΡΧΗ ΗΝ Ο ΛΟΓΟΣ). El motivo ✦ se mantiene.',
+    palette:'<b>Palette.</b> Sigue siendo la columna de la TUI. Cambia el marco: edículo de línea doble con el título en latín. Las secciones y los comandos quedan en inglés: lo que se escanea o se tipea no va en latín.',
+    translations:'<b>Translations.</b> El mismo edículo. Las favoritas quedan arriba con ★ en oro, y la fila activa en señal. La lista es de muestra.',
+    loading:'<b>Loading.</b> Solo aparece si el capítulo no está en caché. La página queda atenuada y dos manículas se acercan en el friso; cuando se tocan, el capítulo llegó.',
+    error:'<b>Error.</b> Igual que hoy: fuerte y accionable. El glifo ⚠ y el estado de red van en ámbar; el texto no cambia de color.'
+  };
+  var BG={
+    terminal:'Fondo de tu terminal: verbum no pinta el fondo ni el texto base. Usa Fresco si la terminal es oscura e Incunable si es clara. Es mi recomendación.',
+    painted:'Fondo pintado: verbum pinta su propio fondo. Se ve igual en todas las terminales, pero pisa tu tema y la transparencia.'
+  };
+
+  var state={screen:'reading',dir:'fresco',bg:'terminal',rubric:'off'},tick=0;
+  var term=document.getElementById('term'),theme=document.getElementById('theme');
+  var cap=document.getElementById('cap'),bgnote=document.getElementById('bgnote');
+  var reduced=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function draw(advance){term.innerHTML=html(build(state.screen,tick,reduced,advance,state.rubric==='on'));}
+  function sync(){
+    theme.setAttribute('data-dir',state.dir);
+    theme.setAttribute('data-bg',state.bg);
+    cap.innerHTML=CAP[state.screen];
+    bgnote.textContent=BG[state.bg];
+    draw(false);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.seg'),function(seg){
+    seg.addEventListener('click',function(e){
+      var b=e.target.closest('button');if(!b)return;
+      state[seg.getAttribute('data-k')]=b.getAttribute('data-v');
+      Array.prototype.forEach.call(seg.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});
+      tick=0;sync();
+    });
+  });
+  sync();
+  setInterval(function(){
+    tick++;
+    if(!reduced&&(state.screen==='welcome'||state.screen==='loading'))draw(true);
+  },110);
+})();
+</script>
+</body>
+</html>

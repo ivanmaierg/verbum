@@ -1,0 +1,32 @@
+
+             ┌─ verbum ───────────────────────────────────────────────────────────┐
+             │  Type a reference, press Enter                                     │
+             │                                                                    │
+             │  ps 23                                                             │
+             └─ Tab complete  •  ↑↓ suggest  •  Enter open  •  q quit ────────────┘
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

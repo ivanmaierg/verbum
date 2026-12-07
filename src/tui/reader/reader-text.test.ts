@@ -123,6 +123,61 @@ describe("bottomTitleFor", () => {
   });
 });
 
+describe("bottomTitleFor in a narrow frame", () => {
+  const loaded: ReaderState = {
+    kind: "loaded",
+    passage: mockPassage,
+    ref: johnRef,
+    cursorIndex: 0,
+    pageStartIndex: 0,
+    versePicker: null,
+    translationPicker: null,
+    translationId: DEFAULT_TRANSLATION_ID,
+    translationName: "Berean Standard Bible",
+  };
+
+  it("drops hints from the left until the rest fits the width", () => {
+    // A 56-column frame has 52 columns for the hints.
+    expect(bottomTitleFor(loaded, 52)).toBe(" t translation  •  / palette  •  q quit ");
+    expect(bottomTitleFor(loaded, 52).length).toBeLessThanOrEqual(52);
+  });
+
+  it("keeps every hint when the frame is wide enough", () => {
+    expect(bottomTitleFor(loaded, 200)).toBe(bottomTitleFor(loaded));
+  });
+
+  it("the palette names Esc only when a view is behind it", () => {
+    const palette: ReaderState = {
+      kind: "awaiting",
+      query: "",
+      parseError: null,
+      suggestions: emptySuggestions,
+      selectedIndex: -1,
+      phase: "book",
+      chapters: [],
+      bookChosen: null,
+    };
+    expect(bottomTitleFor(palette)).not.toContain("Esc");
+    expect(bottomTitleFor({ ...palette, returnTo: loaded as Extract<ReaderState, { kind: "loaded" }> })).toBe(
+      " Tab complete  •  ↑↓ suggest  •  Enter open  •  Esc close  •  q quit ",
+    );
+  });
+
+  it("a single hint that is too long is cut, not dropped", () => {
+    const chapterPhase: ReaderState = {
+      kind: "awaiting",
+      query: "Song of Solomon ",
+      parseError: null,
+      suggestions: emptySuggestions,
+      selectedIndex: 0,
+      phase: "chapter",
+      chapters: [1],
+      bookChosen: { alias: "song", canonical: "SNG", displayName: "Song of Solomon" },
+    };
+    expect(bottomTitleFor(chapterPhase, 20)).toBe(" Pick a chapter — … ");
+  });
+});
+
 describe("titleFor", () => {
   it("awaiting returns ' verbum '", () => {
     const state: ReaderState = {

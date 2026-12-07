@@ -24,26 +24,7 @@ export const TranslationPickerSubStateSchema = Schema.Struct({
 
 export type TranslationPickerSubState = typeof TranslationPickerSubStateSchema.Type;
 
-// The palette: a query, book suggestions, then a chapter grid.
-const Awaiting = Schema.Struct({
-  kind: Schema.Literal("awaiting"),
-  query: Schema.String,
-  parseError: Schema.NullOr(ParseError),
-  suggestions: Schema.mutable(Schema.Array(BookSuggestionSchema)),
-  selectedIndex: Schema.Number,
-  phase: Schema.Literals(["book", "chapter"]),
-  chapters: Schema.mutable(Schema.Array(Schema.Number)),
-  bookChosen: Schema.NullOr(BookSuggestionSchema),
-});
-
-// A chapter is on its way; "pick-verse" opens the verse picker when it lands.
-const Loading = Schema.Struct({
-  kind: Schema.Literal("loading"),
-  ref: ReferenceSchema,
-  intent: Schema.Literals(["view", "pick-verse"]),
-  ...translationFields,
-});
-
+// The translation picker and the verse picker open over a loaded chapter.
 const Loaded = Schema.Struct({
   kind: Schema.Literal("loaded"),
   passage: PassageSchema,
@@ -62,6 +43,29 @@ const NetworkError = Schema.Struct({
   ...translationFields,
 });
 
+// The palette: a query, book suggestions, then a chapter grid.
+const Awaiting = Schema.Struct({
+  kind: Schema.Literal("awaiting"),
+  query: Schema.String,
+  parseError: Schema.NullOr(ParseError),
+  suggestions: Schema.mutable(Schema.Array(BookSuggestionSchema)),
+  selectedIndex: Schema.Number,
+  phase: Schema.Literals(["book", "chapter"]),
+  chapters: Schema.mutable(Schema.Array(Schema.Number)),
+  bookChosen: Schema.NullOr(BookSuggestionSchema),
+  // The view the palette opened over; Escape returns to it. Absent on the
+  // first run, when nothing is behind the palette.
+  returnTo: Schema.optional(Schema.Union([Loaded, NetworkError])),
+});
+
+// A chapter is on its way; "pick-verse" opens the verse picker when it lands.
+const Loading = Schema.Struct({
+  kind: Schema.Literal("loading"),
+  ref: ReferenceSchema,
+  intent: Schema.Literals(["view", "pick-verse"]),
+  ...translationFields,
+});
+
 export const ReaderStateSchema = Schema.Union([Awaiting, Loading, Loaded, NetworkError]);
 
 export type ReaderState = typeof ReaderStateSchema.Type;
@@ -77,6 +81,7 @@ export const ReaderActionSchema = Schema.Union([
   bare("ChapterAdvanced"),
   bare("ChapterRetreated"),
   bare("PaletteReopened"),
+  bare("PaletteDismissed"),
   bare("CursorMovedUp"),
   bare("CursorMovedDown"),
   bare("PageAdvanced"),

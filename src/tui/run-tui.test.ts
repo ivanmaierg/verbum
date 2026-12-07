@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { debugLogLayer, terminalProblem } from "@/tui/run-tui";
+import { debugLogLayer, terminalProblem, widthMethodOverride } from "@/tui/run-tui";
 import { isStaleResult } from "@/tui/app/app";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import type { Reference } from "@/domain/reference";
@@ -25,6 +25,23 @@ describe("terminalProblem (TUI start guard)", () => {
 
   it("accepts a 60×20 TTY", () => {
     expect(terminalProblem({ isTTY: true, columns: 60, rows: 20 })).toBeNull();
+  });
+});
+
+describe("widthMethodOverride (column counting inside a multiplexer)", () => {
+  it("asks for wcwidth inside tmux or GNU screen", () => {
+    expect(widthMethodOverride({ TMUX: "/tmp/tmux-501/default,1,0" })).toBe("OPENTUI_FORCE_WCWIDTH");
+    expect(widthMethodOverride({ STY: "1234.pts-0.host" })).toBe("OPENTUI_FORCE_WCWIDTH");
+  });
+
+  it("leaves OpenTUI's own detection outside a multiplexer", () => {
+    expect(widthMethodOverride({})).toBeUndefined();
+    expect(widthMethodOverride({ TMUX: "" })).toBeUndefined();
+  });
+
+  it("a switch the user set wins", () => {
+    expect(widthMethodOverride({ TMUX: "x", OPENTUI_FORCE_UNICODE: "1" })).toBeUndefined();
+    expect(widthMethodOverride({ TMUX: "x", OPENTUI_FORCE_WCWIDTH: "1" })).toBeUndefined();
   });
 });
 
