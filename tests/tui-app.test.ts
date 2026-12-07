@@ -91,19 +91,23 @@ describe("TUI app (OpenTUI test renderer)", () => {
     expect(frame).toContain("JHN·03·001");
   });
 
-  // The stub API has no John 4, so `n` from John 3 ends on the 404 message.
-  it("n after a chapter loads the next one (404 → last chapter reached)", async () => {
+  // The stub API has no John 4. The chapter on screen stays, and the HUD says
+  // why (before: the page was replaced by an error titled "John 4").
+  it("n to a chapter the translation does not have keeps the chapter and shows a notice", async () => {
     const frame = await runApp((app) =>
       Effect.gen(function* () {
         yield* app.typeText("john 3");
         yield* app.pressEnter;
         yield* frameWith(app, "Nicodemus");
         yield* app.pressKey("n");
-        return yield* frameWith(app, "last chapter reached");
+        return yield* frameWith(app, "is not in");
       }),
     );
-    expect(frame).toContain("last chapter reached");
-    expect(frame).toContain("IOANNES · IV");
+    expect(frame).toContain("⚠ John 4 is not in Berean Standard Bible");
+    expect(frame).toContain("IOANNES · III");
+    expect(frame).toContain("JHN·03·001");
+    expect(frame).toContain("Nicodemus");
+    expect(frame).not.toContain("IOANNES · IV");
   });
 
   it("follows the terminal width: the page is at most 76 columns and shrinks on resize", async () => {

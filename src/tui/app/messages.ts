@@ -5,20 +5,10 @@
 
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
-import { PassageSchema } from "@/core/protocol";
 import { ReaderActionSchema } from "@/tui/reader/reader-state";
 
 export { ReaderActionSchema, ReaderStateSchema } from "@/tui/reader/reader-state";
 export { ReferenceSchema } from "@/core/protocol";
-
-// The page shown dimmed while the next chapter loads.
-export const DimmedPageSchema = Schema.Struct({
-  passage: PassageSchema,
-  cursorIndex: Schema.Number,
-  pageStartIndex: Schema.Number,
-});
-
-export type DimmedPage = typeof DimmedPageSchema.Type;
 
 // Messages are facts, past tense, verb first (Effect UI naming).
 export const AppMessage = UiSchema.TaggedEnum({
@@ -28,8 +18,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   DispatchedReaderAction: { action: ReaderActionSchema },
   // A chapter fetch finished (PassageFetched or FetchFailed) for this translation.
   SettledChapterFetch: { translationId: Schema.String, action: ReaderActionSchema },
-  // The loading spinner advanced one frame.
-  TickedSpinner: {},
+  // The load clock advanced one frame (the loading animation).
+  TickedLoad: {},
   // The rain of the welcome screen advanced one frame.
   TickedRain: {},
   // The terminal window changed size.

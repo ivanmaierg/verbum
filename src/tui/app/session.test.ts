@@ -1,7 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import {
   DEFAULT_TRANSLATION,
-  dimmedAfter,
   favoritesToSave,
   resumeState,
   sessionOf,
@@ -77,16 +76,6 @@ describe("withCurrentTranslation / translationAfter (the palette keeps the trans
   it("the current translation follows the loaded chapter", () => {
     expect(translationAfter(loaded(3, 0), DEFAULT_TRANSLATION)).toEqual({ id: "KJV", name: "King James Version" });
     expect(translationAfter(loading(3), DEFAULT_TRANSLATION)).toBe(DEFAULT_TRANSLATION);
-  });
-});
-
-describe("dimmedAfter (keep the page visible and dimmed while the next loads)", () => {
-  it("loaded → loading keeps the page; loading → loading keeps it; anything else drops it", () => {
-    const page = dimmedAfter(loaded(3, 1), loading(4), null);
-    expect(page).toEqual({ passage: (loaded(3, 1) as Extract<ReaderState, { kind: "loaded" }>).passage, cursorIndex: 1, pageStartIndex: 0 });
-    expect(dimmedAfter(loading(4), loading(4), page)).toBe(page);
-    expect(dimmedAfter(loading(4), loaded(4, 0), page)).toBeNull();
-    expect(dimmedAfter(initialReaderState, loading(4), null)).toBeNull();
   });
 });
 

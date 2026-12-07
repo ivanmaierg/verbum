@@ -157,32 +157,69 @@ describe("TUI over a real preferences.json", () => {
   });
 });
 
-describe("TUI loading (Ivan: keep the chapter visible and dimmed, no spinner jump)", () => {
-  it("while the next chapter loads, the current page stays on screen and no spinner shows", async () => {
-    const result = await Effect.runPromise(
+describe("TUI loading (keep the chapter visible; show the load only after about 150 ms)", () => {
+  const loadChapter4 = (motion: boolean) =>
+    Effect.runPromise(
       Effect.gen(function* () {
         const gate = yield* Deferred.make<void>();
         return yield* Effect.gen(function* () {
-          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false }, { width: 100, height: 30 });
+          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion }, { width: 100, height: 30 });
           yield* app.typeText("john 3");
           yield* app.pressEnter;
-          yield* frameWith(app, chapterText(3));
+          const before = yield* frameWith(app, chapterText(3));
           yield* app.pressKey("n"); // chapter 4 waits at the gate
-          yield* Effect.sleep("60 millis");
-          const whileLoading = yield* app.render;
+          yield* Effect.sleep("40 millis");
+          const early = yield* app.render;
+          const visible = yield* frameWith(app, "loading chapter 4");
+          const dimSpans = app.setup.captureSpans().lines.flatMap((line) => line.spans);
           yield* Deferred.succeed(gate, undefined);
-          const after = yield* frameWith(app, chapterText(4));
-          return { whileLoading, after };
+          const landed = yield* frameWith(app, chapterText(4));
+          yield* Effect.sleep("600 millis");
+          const settled = yield* app.render;
+          return { before, early, visible, dimSpans, landed, settled };
         }).pipe(
           Effect.scoped,
           Effect.provide(commands.pipe(Layer.provide(verbumOver(repoWith({ chapter: 4, gate }))))),
         );
       }),
     );
-    expect(result.whileLoading).toContain(chapterText(3));
-    expect(result.whileLoading).toContain("IOANNES · IV"); // the frieze already names the target
-    for (const frame of SPINNER_FRAMES) expect(result.whileLoading).not.toContain(frame);
-    expect(result.after).toContain(chapterText(4));
-    expect(result.after).not.toContain(chapterText(3));
+
+  it("a load shorter than about 150 ms changes nothing on screen", async () => {
+    const result = await loadChapter4(true);
+    // 40 ms after `n`: the same screen as before the key.
+    expect(result.early).toBe(result.before);
+  });
+
+  it("a longer load dims the chapter, moves the manicules in the frieze and names the chapter that is coming", async () => {
+    const result = await loadChapter4(true);
+    expect(result.visible).toContain(chapterText(3)); // the chapter stays on screen
+    expect(result.visible).toContain("IOANNES · III"); // and so does its title
+    expect(result.visible).toMatch(/─+☞ *☜─+/); // the manicules approach
+    expect(result.visible).toContain("JHN·04·001");
+    expect(result.visible).toContain("○ net");
+    for (const frame of SPINNER_FRAMES) expect(result.visible).not.toContain(frame);
+    // The verse text is dim while the load shows.
+    const verse = result.dimSpans.find((s) => s.text.includes(chapterText(3)));
+    expect(verse?.fg.toInts().slice(0, 3)).toEqual([0x97, 0x8c, 0x7a]);
+  });
+
+  it("the chapter is drawn the moment it lands; the joined manicules stay a moment, then the genre returns", async () => {
+    const result = await loadChapter4(true);
+    expect(result.landed).toContain(chapterText(4));
+    expect(result.landed).not.toContain(chapterText(3));
+    expect(result.landed).toContain("IOANNES · IV");
+    expect(result.landed).toContain("────────────☞☜────────────");
+    expect(result.landed).toContain("arrived");
+    expect(result.settled).toContain("E V A N G E L I V M");
+    expect(result.settled).not.toContain("☞☜");
+    expect(result.settled).not.toContain("arrived");
+  });
+
+  it("without motion the manicules stand still and nothing shows after the chapter lands", async () => {
+    const result = await loadChapter4(false);
+    expect(result.visible).toMatch(/─+☞ +☜─+/);
+    expect(result.visible).toContain("○ net ···");
+    expect(result.landed).not.toContain("☞☜");
+    expect(result.landed).toContain("E V A N G E L I V M");
   });
 });

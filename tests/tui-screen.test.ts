@@ -351,6 +351,88 @@ describe("palette", () => {
   });
 });
 
+describe("errors", () => {
+  // A first reference with no network and no cache: the error page.
+  const offline = stubFetch(() => {
+    throw new Error("connect ECONNREFUSED");
+  });
+  const offlineLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+    Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(offline.httpLayer)))),
+  );
+  const openOffline = (width: number, height: number) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const app = yield* mountAt(width, height);
+        yield* app.typeText("john 3");
+        yield* app.pressEnter;
+        const frame = yield* frameWith(app, "Could not load this chapter.");
+        return { frame, spans: app.setup.captureSpans().lines.flatMap((line) => line.spans) };
+      }).pipe(Effect.scoped, Effect.provide(offlineLayer)),
+    );
+  const hexOf = (fg: { toInts(): number[] }) =>
+    "#" + fg.toInts().slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+
+  it("no network and no cache: says what happened and what to try", async () => {
+    const { frame } = await openOffline(96, 32);
+    expect(frame).toContain("⚠  Could not load this chapter.");
+    expect(frame).toContain("The Bible API is unreachable, and this chapter is not in the");
+    expect(frame).toContain("Try");
+    expect(frame).toContain("• Check your network");
+    expect(frame).toContain("• Run verbum sync BSB to read offline");
+    expect(frame).toContain("IOANNES · III");
+    const rows = usedRows(frame);
+    expect(rows[rows.length - 1]).toContain("JHN·03 │ BSB │ ○ net  unreachable");
+    expect(rows[rows.length - 1]).toContain("/ palette  q quit");
+  });
+
+  it("the ⚠ and the network state are amber; the text keeps the terminal's color", async () => {
+    const { spans } = await openOffline(96, 32);
+    expect(hexOf(spans.find((s) => s.text.includes("⚠"))!.fg)).toBe(PALETTES.fresco.amber);
+    expect(hexOf(spans.find((s) => s.text.includes("○ net"))!.fg)).toBe(PALETTES.fresco.amber);
+    expect(spans.find((s) => s.text.includes("Could not load this chapter."))?.fg.intent).toBe("default");
+    expect(spans.find((s) => s.text.includes("Check your network"))?.fg.intent).toBe("default");
+    expect(hexOf(spans.find((s) => s.text.includes("verbum sync BSB"))!.fg)).toBe(PALETTES.fresco.lapis);
+  });
+
+  it("the error page fits 60x20, with the HUD as the last row", async () => {
+    const { frame } = await openOffline(60, 20);
+    const rows = usedRows(frame);
+    expect(rows.length).toBe(20);
+    expect(rows[19]).toContain("JHN·03 │ BSB │ ○ net  unreachable");
+    expect(frame).toContain("• Run verbum sync BSB to read offline");
+  });
+
+  // Seen in the captures: at the end of a book the page was titled with a
+  // chapter that does not exist.
+  it("n on the last chapter of a book keeps the chapter and says 'last chapter reached'", async () => {
+    const john21 = stubFetch((url) => (url.endsWith("/JHN/21.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404)));
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+      Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(john21.httpLayer)))),
+    );
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const app = yield* mountAt(96, 32);
+        yield* app.typeText("john 21");
+        yield* app.pressEnter;
+        yield* frameWith(app, "IOANNES · XXI");
+        yield* app.pressKey("n");
+        const noticed = yield* frameWith(app, "last chapter reached");
+        yield* app.pressArrow("down");
+        yield* app.settle;
+        return { noticed, after: yield* app.render, requested: [...john21.requested] };
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    );
+    expect(result.noticed).toContain("IOANNES · XXI");
+    expect(result.noticed).not.toContain("XXII");
+    expect(result.noticed).toContain("JHN·21·001 │ BSB │ ⚠ last chapter reached");
+    expect(result.noticed).toContain("Nicodemus"); // the chapter's text stays
+    // No request for a chapter the book does not have.
+    expect(result.requested.some((url) => url.includes("/JHN/22"))).toBe(false);
+    // The notice lasts until the next key.
+    expect(result.after).not.toContain("last chapter reached");
+  });
+});
+
 describe("palette (INDEX)", () => {
   it("lists References and Books for a book and a chapter, over the dimmed chapter", async () => {
     const frame = await runAt(96, 32, (app) =>

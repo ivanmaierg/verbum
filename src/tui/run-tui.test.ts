@@ -4,7 +4,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { debugLogLayer, motionFor, terminalProblem, widthMethodOverride } from "@/tui/run-tui";
-import { isStaleResult, screenAfter } from "@/tui/app/app";
+import { clockAfterFetch, clockAfterKey, clockAfterTick, isStaleResult, screenAfter } from "@/tui/app/app";
+import { ARRIVAL_TICKS, LOAD_VISIBLE_TICKS } from "@/tui/chrome/loading";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import type { Reference } from "@/domain/reference";
 import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
@@ -64,6 +65,54 @@ describe("screenAfter (the welcome screen and the reader)", () => {
     expect(screenAfter("reader", { ...palette, returnTo: failed }, { type: "PaletteDismissed" })).toBe("reader");
     expect(screenAfter("reader", { ...palette, phase: "chapter" }, { type: "PaletteDismissed" })).toBe("reader");
     expect(screenAfter("reader", palette, { type: "QueryTyped", query: "x" })).toBe("reader");
+  });
+});
+
+describe("the load clock (a load shows only after about 150 ms)", () => {
+  const ref = (chapter: number) => ({ book: "JHN" as import("@/domain/book-id").BookId, chapter, verses: { start: 1, end: 1 } });
+  const translation = { translationId: DEFAULT_TRANSLATION_ID, translationName: "Berean Standard Bible" };
+  const loaded = (chapter: number): ReaderState => ({
+    kind: "loaded",
+    passage: { reference: ref(chapter), verses: [{ number: 1, text: "x" }] },
+    ref: ref(chapter),
+    cursorIndex: 0,
+    pageStartIndex: 0,
+    versePicker: null,
+    translationPicker: null,
+    ...translation,
+  });
+  const loading = (chapter: number): ReaderState => ({ kind: "loading", ref: ref(chapter), intent: "view", ...translation });
+
+  it("a new load starts the clock at zero; a key that starts no load keeps it", () => {
+    expect(clockAfterKey(loaded(3), loading(4), { loadTicks: 9, arrival: 2 })).toEqual({ loadTicks: 0, arrival: 0 });
+    expect(clockAfterKey(loading(4), loading(4), { loadTicks: 9, arrival: 0 })).toEqual({ loadTicks: 9, arrival: 0 });
+  });
+
+  it("any key ends the arrival", () => {
+    expect(clockAfterKey(loaded(4), loaded(4), { loadTicks: 0, arrival: 3 }).arrival).toBe(0);
+  });
+
+  it("a tick makes a running load one frame older and the arrival one frame shorter", () => {
+    expect(clockAfterTick(loading(4), { loadTicks: 1, arrival: 0 })).toEqual({ loadTicks: 2, arrival: 0 });
+    expect(clockAfterTick(loaded(4), { loadTicks: 0, arrival: 3 })).toEqual({ loadTicks: 0, arrival: 2 });
+    expect(clockAfterTick(loaded(4), { loadTicks: 0, arrival: 0 })).toEqual({ loadTicks: 0, arrival: 0 });
+  });
+
+  it("a chapter that lands after a visible load shows the arrival", () => {
+    expect(clockAfterFetch(loading(4), loaded(4), { loadTicks: LOAD_VISIBLE_TICKS, arrival: 0 }, true)).toEqual({
+      loadTicks: 0,
+      arrival: ARRIVAL_TICKS,
+    });
+  });
+
+  it("a chapter that lands before the load was visible shows nothing: no flash for a cached chapter", () => {
+    expect(clockAfterFetch(loading(4), loaded(4), { loadTicks: LOAD_VISIBLE_TICKS - 1, arrival: 0 }, true).arrival).toBe(0);
+  });
+
+  it("without motion, and for a load that failed, there is no arrival", () => {
+    expect(clockAfterFetch(loading(4), loaded(4), { loadTicks: 20, arrival: 0 }, false).arrival).toBe(0);
+    const back = { ...loaded(3), notice: "could not load John 4: network unreachable" } as ReaderState;
+    expect(clockAfterFetch(loading(4), back, { loadTicks: 20, arrival: 0 }, true).arrival).toBe(0);
   });
 });
 

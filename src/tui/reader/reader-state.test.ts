@@ -7,7 +7,6 @@ import { describe, it, expect } from "bun:test";
 import { Schema } from "effect";
 import { ReaderActionSchema, ReaderStateSchema } from "@/tui/reader/reader-state";
 import { initialReaderState, readerReducer, type ReaderAction, type ReaderState } from "@/tui/reader/reader-reducer";
-import { DimmedPageSchema } from "@/tui/app/messages";
 import { RepoError } from "@/domain/errors";
 import { makeTranslationId, type Translation } from "@/domain/translations";
 import { makeBookId } from "@/domain/book-id";
@@ -117,13 +116,5 @@ describe("ReaderActionSchema", () => {
   it("rejects an unknown action and an action with a missing field", () => {
     expect(Schema.is(ReaderActionSchema)({ type: "Teleported" })).toBe(false);
     expect(Schema.is(ReaderActionSchema)({ type: "QueryTyped" })).toBe(false);
-  });
-});
-
-describe("DimmedPageSchema", () => {
-  it("round-trips the dimmed page through JSON and rejects a page without verses", () => {
-    const page = { passage, cursorIndex: 1, pageStartIndex: 0 };
-    expect(roundTrip(DimmedPageSchema, page)).toEqual(page);
-    expect(Schema.is(DimmedPageSchema)({ passage: { reference: ref }, cursorIndex: 0, pageStartIndex: 0 })).toBe(false);
   });
 });

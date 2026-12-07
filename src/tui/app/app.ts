@@ -15,11 +15,10 @@ import {
   type ReaderState,
 } from "@/tui/reader/reader-reducer";
 import { paginateFor } from "@/tui/reader/reader-layout";
-import { AppMessage, DimmedPageSchema, ReaderStateSchema } from "@/tui/app/messages";
+import { AppMessage, ReaderStateSchema } from "@/tui/app/messages";
 import { Session } from "@/core/protocol";
 import {
   DEFAULT_TRANSLATION,
-  dimmedAfter,
   favoritesToSave,
   resumeState,
   sessionToSave,
@@ -31,6 +30,7 @@ import { messageForKey } from "@/tui/app/keys";
 import { readerView, screen, welcomeView } from "@/tui/app/view";
 import { themeFor } from "@/tui/theme/theme";
 import { GLYPHS } from "@/tui/chrome/chrome";
+import { ARRIVAL_TICKS, LOAD_TICK_MS, isLoadVisible } from "@/tui/chrome/loading";
 
 const ThemeNameSchema = Schema.Literals(["fresco", "incunable"]);
 const ColorDepthSchema = Schema.Literals(["truecolor", "ansi256", "ansi16", "none"]);
@@ -55,24 +55,55 @@ export const isStaleResult = (
   return false;
 };
 
+// startsLoad — a transition that begins a new load: another book, chapter or
+// translation than the one already loading.
+export const startsLoad = (prev: ReaderState, next: ReaderState): boolean =>
+  next.kind === "loading" &&
+  (prev.kind !== "loading" ||
+    prev.ref.book !== next.ref.book ||
+    prev.ref.chapter !== next.ref.chapter ||
+    prev.translationId !== next.translationId);
+
+// The live state of a load: the frames it has lasted (it shows only after
+// about 150 ms), and the frames the joined manicules still show after it.
+export interface LoadClock {
+  readonly loadTicks: number;
+  readonly arrival: number;
+}
+
+// clockAfterKey — a new load starts its clock; any key ends the arrival.
+export const clockAfterKey = (prev: ReaderState, next: ReaderState, clock: LoadClock): LoadClock => ({
+  loadTicks: startsLoad(prev, next) ? 0 : clock.loadTicks,
+  arrival: 0,
+});
+
+// clockAfterFetch — a chapter that lands after a visible load shows the
+// joined manicules for a moment; a load that was not visible shows nothing.
+// A failed load shows nothing either: its notice says what happened.
+export const clockAfterFetch = (prev: ReaderState, next: ReaderState, clock: LoadClock, motion: boolean): LoadClock => {
+  const landed = prev.kind === "loading" && next.kind === "loaded" && next.notice === undefined;
+  return { loadTicks: 0, arrival: landed && motion && isLoadVisible(clock.loadTicks) ? ARRIVAL_TICKS : 0 };
+};
+
+// clockAfterTick — one frame: a running load is one frame older, and the
+// arrival one frame shorter.
+export const clockAfterTick = (reader: ReaderState, clock: LoadClock): LoadClock => ({
+  loadTicks: reader.kind === "loading" ? clock.loadTicks + 1 : clock.loadTicks,
+  arrival: Math.max(0, clock.arrival - 1),
+});
+
 // The Commands a reader transition needs: a chapter load when a new load
 // starts (another book, chapter or translation), the translation list when
 // the picker opens, a session save when the position changed, and a
 // favorites save when a toggle changed them.
 const commandsFor = (prev: ReaderState, next: ReaderState) => {
-  const startsLoad =
-    next.kind === "loading" &&
-    (prev.kind !== "loading" ||
-      prev.ref.book !== next.ref.book ||
-      prev.ref.chapter !== next.ref.chapter ||
-      prev.translationId !== next.translationId);
   const opensPicker =
     next.kind === "loaded" &&
     next.translationPicker !== null &&
     next.translationPicker.status === "loading" &&
     !(prev.kind === "loaded" && prev.translationPicker !== null);
   return [
-    ...(startsLoad && next.kind === "loading"
+    ...(startsLoad(prev, next) && next.kind === "loading"
       ? [FetchChapter.make({ ref: next.ref, translationId: next.translationId })]
       : []),
     ...(opensPicker ? [FetchTranslations.make({})] : []),
@@ -118,9 +149,10 @@ export const App = OpenTui.component({
     reader: ReaderStateSchema,
     // The translation being read; a reference from the palette keeps it.
     translation: Schema.Struct({ id: Schema.String, name: Schema.String }),
-    // The previous page, shown dimmed while the next chapter loads.
-    dimmed: Schema.NullOr(DimmedPageSchema),
-    spinnerFrame: Schema.Number,
+    // The frames the current load has lasted, and the frames the joined
+    // manicules still show after a load (chrome/loading.ts).
+    loadTicks: Schema.Number,
+    arrival: Schema.Number,
     // The terminal size: the views fit it, and the chapter pages follow it.
     columns: Schema.Number,
     rows: Schema.Number,
@@ -142,8 +174,8 @@ export const App = OpenTui.component({
         screen: "welcome" as const,
         reader: initialReaderState,
         translation: DEFAULT_TRANSLATION,
-        dimmed: null,
-        spinnerFrame: 0,
+        loadTicks: 0,
+        arrival: 0,
         columns: $.props.columns,
         rows: $.props.rows,
         theme: $.props.theme,
@@ -158,8 +190,8 @@ export const App = OpenTui.component({
       screen: "reader" as const,
       reader,
       translation: { id: resume.translationId, name: resume.translationName },
-      dimmed: null,
-      spinnerFrame: 0,
+      loadTicks: 0,
+      arrival: 0,
       columns: $.props.columns,
       rows: $.props.rows,
       theme: $.props.theme,
@@ -183,8 +215,7 @@ export const App = OpenTui.component({
         screen: screenAfter($.model.screen, prev, action),
         reader: next,
         translation: translationAfter(next, $.model.translation),
-        dimmed: dimmedAfter(prev, next, $.model.dimmed),
-        spinnerFrame: 0,
+        ...clockAfterKey(prev, next, $.model),
       }).run(...commandsFor(prev, next));
     },
     SettledChapterFetch: ($, { action, translationId }) => {
@@ -194,10 +225,10 @@ export const App = OpenTui.component({
       return $.evolve({
         reader: next,
         translation: translationAfter(next, $.model.translation),
-        dimmed: dimmedAfter(prev, next, $.model.dimmed),
+        ...clockAfterFetch(prev, next, $.model, $.model.motion),
       }).run(...commandsFor(prev, next));
     },
-    TickedSpinner: ($) => $.evolve({ spinnerFrame: (n) => n + 1 }),
+    TickedLoad: ($) => $.evolve(clockAfterTick($.model.reader, $.model)),
     TickedRain: ($) => $.evolve({ rainTick: (n) => n + 1 }),
     // A new size changes the pages: the page start follows the cursor.
     ResizedTerminal: ($, { columns, rows }) =>
@@ -209,12 +240,12 @@ export const App = OpenTui.component({
       ({ key, ctrl, meta, sequence }) => messageForKey(model.screen, model.reader, key, { ctrl, meta, sequence }),
       { preventDefault: true },
     ),
-    // The spinner ticks only while a chapter loads with nothing to show.
-    model.reader.kind === "loading" &&
-      model.dimmed === null &&
+    // The load clock ticks while a chapter loads (a load shows only after
+    // about 150 ms) and while the joined manicules show after it.
+    (model.reader.kind === "loading" || model.arrival > 0) &&
       Subscription.make(
-        "spinner",
-        Stream.tick(Duration.millis(80)).pipe(Stream.map(() => AppMessage.TickedSpinner())),
+        "load",
+        Stream.tick(Duration.millis(LOAD_TICK_MS)).pipe(Stream.map(() => AppMessage.TickedLoad())),
       ),
     // The rain of the welcome screen, unless motion is off.
     model.screen === "welcome" &&
@@ -248,9 +279,8 @@ export const App = OpenTui.component({
             { theme, glyphs: GLYPHS[model.glyphs] },
             model.reader,
             model.translation,
-            model.spinnerFrame,
             size,
-            model.dimmed,
+            { loadTicks: model.loadTicks, arrival: model.arrival, motion: model.motion },
           ),
     );
   },
