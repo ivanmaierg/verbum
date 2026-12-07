@@ -4,7 +4,15 @@
 
 import { describe, it, expect } from "bun:test";
 import { Deferred, Effect, Layer } from "effect";
-import { SYNC_CONCURRENCY, SYNC_PAUSE_MS, Verbum, makeVerbumWith, type VerbumOptions, type VerbumShape } from "@/core/verbum";
+import {
+  PREFETCH_TIMEOUT_MS,
+  SYNC_CONCURRENCY,
+  SYNC_PAUSE_MS,
+  Verbum,
+  makeVerbumWith,
+  type VerbumOptions,
+  type VerbumShape,
+} from "@/core/verbum";
 import { memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
 import type { BibleRepositoryShape, BookRange } from "@/application/ports/bible-repository";
 import { makeBookId } from "@/domain/book-id";
@@ -44,6 +52,14 @@ const withVerbum = <A>(
       ),
     ),
   );
+
+// Waits (up to 2 s) until `done` is true, then a little longer, so a stray
+// extra request would show up too. No test depends on a fixed sleep.
+const settle = (done: () => boolean) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 400 && !done(); i++) yield* Effect.sleep("5 millis");
+    yield* Effect.sleep("40 millis");
+  });
 
 const chapterFrom = (source: Chapter["source"], chapter: number): Chapter => ({
   translationId: kjv,
@@ -90,6 +106,17 @@ describe("verbum sync is polite to the API", () => {
     expect(pauses).toEqual(Array.from({ length: 21 }, () => SYNC_PAUSE_MS));
   });
 
+  it("pauses after a chapter whose source is not known (it is treated as a request)", async () => {
+    const pauses: number[] = [];
+    await withVerbum(
+      (_t, _b, chapter) => Effect.succeed(chapterFrom(undefined, chapter)),
+      (v) => v.syncTranslation(kjv, () => Effect.void),
+      { pause: (ms) => Effect.sync(() => void pauses.push(ms)) },
+      john,
+    );
+    expect(pauses).toHaveLength(21);
+  });
+
   it("does not pause after a chapter that was already in the cache", async () => {
     const pauses: number[] = [];
     await withVerbum(
@@ -119,7 +146,7 @@ describe("the prefetch of neighbor chapters stays bounded", () => {
       (v) =>
         Effect.gen(function* () {
           yield* v.readChapter(at(3), kjv);
-          yield* Effect.sleep("80 millis");
+          yield* settle(() => asked.length >= 3 && inFlight === 0);
         }),
     );
     expect(asked).toEqual([3, 2, 4]);
@@ -143,10 +170,10 @@ describe("the prefetch of neighbor chapters stays bounded", () => {
             (v) =>
               Effect.gen(function* () {
                 yield* v.readChapter(at(3), kjv); // the prefetch asks for 2 and waits
-                yield* Effect.sleep("20 millis");
+                yield* settle(() => asked.includes(2));
                 yield* v.readChapter(at(10), kjv); // the reader moves on
                 yield* Deferred.succeed(gate, undefined);
-                yield* Effect.sleep("80 millis");
+                yield* settle(() => asked.includes(9) && asked.includes(11));
               }),
           ),
         );
@@ -160,10 +187,12 @@ describe("the prefetch of neighbor chapters stays bounded", () => {
   it("holding the next-chapter key does not pile up requests: one prefetch request in flight at most", async () => {
     let prefetchInFlight = 0;
     let most = 0;
+    const asked: number[] = [];
     const reads = new Set<number>();
     await withVerbum(
       (_t, _b, chapter) =>
         Effect.gen(function* () {
+          asked.push(chapter);
           const isRead = reads.has(chapter);
           if (!isRead) most = Math.max(most, ++prefetchInFlight);
           yield* Effect.sleep("15 millis");
@@ -176,9 +205,36 @@ describe("the prefetch of neighbor chapters stays bounded", () => {
             reads.add(chapter);
             yield* v.readChapter(at(chapter), kjv);
           }
-          yield* Effect.sleep("120 millis");
+          yield* settle(() => asked.includes(17) && asked.includes(19) && prefetchInFlight === 0);
         }),
     );
     expect(most).toBe(1);
+  });
+
+  it("a prefetch request that gets no answer gives up, so the next prefetch can run", async () => {
+    expect(PREFETCH_TIMEOUT_MS).toBe(20_000);
+    const asked: number[] = [];
+    await Effect.runPromise(
+      Effect.promise(() =>
+        withVerbum(
+          (_t, _b, chapter) =>
+            Effect.suspend(() => {
+              asked.push(chapter);
+              // Chapter 2 never answers.
+              return chapter === 2 ? Effect.never : Effect.succeed(chapterFrom("network", chapter));
+            }),
+          (v) =>
+            Effect.gen(function* () {
+              yield* v.readChapter(at(3), kjv); // the prefetch asks for 2: no answer
+              yield* settle(() => asked.includes(2));
+              yield* v.readChapter(at(10), kjv);
+              yield* settle(() => asked.includes(9) && asked.includes(11));
+            }),
+          { prefetchTimeoutMs: 30 },
+        ),
+      ),
+    );
+    expect(asked).toContain(9);
+    expect(asked).toContain(11);
   });
 });

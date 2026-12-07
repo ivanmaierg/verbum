@@ -80,19 +80,27 @@ export interface SyncReport {
 // someone else. At most SYNC_CONCURRENCY requests run at once, and each of
 // them is followed by a pause of SYNC_PAUSE_MS before the same worker sends
 // the next one: about 10 requests per second in practice, never a burst.
-// A chapter that was already in the cache costs no request and no pause.
+// A chapter that the cache says it held ("memory" or "disk") costs no
+// request and no pause; every other answer is treated as a request.
 export const SYNC_CONCURRENCY = 4;
 export const SYNC_PAUSE_MS = 250;
 
+// A prefetch request that gets no answer gives up after this long, so it
+// cannot hold the prefetch lock for good.
+export const PREFETCH_TIMEOUT_MS = 20_000;
+
 export interface VerbumOptions {
-  // For tests: how the sync waits between requests.
+  // For tests: how the sync waits between requests, and how long a prefetch
+  // request may take.
   readonly pause?: (ms: number) => Effect.Effect<void>;
+  readonly prefetchTimeoutMs?: number;
 }
 
 export class Verbum extends Context.Service<Verbum, VerbumShape>()("verbum/Verbum") {}
 
 export const makeVerbumWith = (options: VerbumOptions = {}) => Effect.gen(function* () {
   const pause = options.pause ?? ((ms: number) => Effect.sleep(ms));
+  const prefetchTimeout = options.prefetchTimeoutMs ?? PREFETCH_TIMEOUT_MS;
   const repo = yield* BibleRepository;
   const cache = yield* ChapterCache;
   const preferences = yield* PreferencesStore;
@@ -122,7 +130,9 @@ export const makeVerbumWith = (options: VerbumOptions = {}) => Effect.gen(functi
       (chapter) =>
         prefetchLock.withPermits(1)(
           Effect.suspend(() =>
-            read === reads ? Effect.ignore(repo.getChapter(translationId, ref.book, chapter)) : Effect.void,
+            read === reads
+              ? Effect.ignore(Effect.timeout(repo.getChapter(translationId, ref.book, chapter), prefetchTimeout))
+              : Effect.void,
           ),
         ),
       { concurrency: 1, discard: true },
@@ -162,8 +172,9 @@ export const makeVerbumWith = (options: VerbumOptions = {}) => Effect.gen(functi
         chapters,
         ({ book, chapter }) =>
           repo.getChapter(translationId, book, chapter).pipe(
-            // A chapter from the network cost a request; so did a failure.
-            Effect.map((fetched) => fetched.source === "network"),
+            // A chapter cost a request unless the cache says it held it; a
+            // failure cost one too.
+            Effect.map((fetched) => fetched.source !== "memory" && fetched.source !== "disk"),
             Effect.catch((error) =>
               Effect.sync(() => {
                 if (error._tag === "ChapterNotFound") absent++;
