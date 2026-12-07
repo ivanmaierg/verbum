@@ -6,14 +6,21 @@
 
 import { Schema } from "effect";
 
-// verse.content is a mixed array: string segments, { noteId } footnote refs,
-// and { text, wordsOfJesus? } formatted segments (red-letter text). The API
-// added the formatted shape without notice; rejecting it dropped whole verses.
-export const RawVerseContentItemSchema = Schema.Union([
-  Schema.String,
-  Schema.Struct({ noteId: Schema.Number }),
-  Schema.Struct({ text: Schema.String, wordsOfJesus: Schema.optional(Schema.Boolean) }),
-]);
+// A formatted text segment of a verse: { text } with optional flags (poem,
+// descriptive, wordsOfJesus for red-letter text).
+export const RawVerseTextItemSchema = Schema.Struct({
+  text: Schema.String,
+  wordsOfJesus: Schema.optional(Schema.Boolean),
+});
+
+// verse.content is a mixed array. verbum reads the text of two shapes: string
+// segments and { text } formatted segments. Every other item is accepted and
+// skipped by the adapter: { noteId } footnote refs, { lineBreak } line and
+// paragraph breaks, { heading } inline headings, and shapes the API may add.
+// A verse must never be dropped because of one item: rejecting { text }
+// items once dropped the red-letter verses, and rejecting { lineBreak } items
+// dropped verses of the Psalms (Psalm 12 showed 6 of its 8 verses).
+export const RawVerseContentItemSchema = Schema.Union([Schema.String, RawVerseTextItemSchema, Schema.Unknown]);
 
 export const RawVerseSchema = Schema.Struct({
   type: Schema.Literal("verse"),

@@ -15,16 +15,22 @@ import {
   RawChapterResponseSchema,
   RawTranslationsResponseSchema,
   RawVerseSchema,
+  RawVerseTextItemSchema,
   type RawVerse,
 } from "@/api/schemas";
 
 const BASE_URL = "https://bible.helloao.org/api";
 
-// toVerseText — joins text segments (plain strings and { text } items), strips
-// { noteId } footnote refs. Footnotes are out of v1 scope — R8 (REQ-8).
+const isTextItem = Schema.is(RawVerseTextItemSchema);
+
+// toVerseText — joins the text segments (plain strings and { text } items)
+// with one space. Every other item is skipped: { noteId } footnote refs
+// (footnotes are out of v1 scope — R8, REQ-8), { lineBreak } breaks (the
+// lines join with a space), { heading } inline headings (not verse text),
+// and any shape verbum does not know.
 function toVerseText(items: RawVerse["content"]): string {
   return items
-    .flatMap((x) => (typeof x === "string" ? [x] : "text" in x ? [x.text] : []))
+    .flatMap((x) => (typeof x === "string" ? [x] : isTextItem(x) ? [x.text] : []))
     .join(" ")
     .trim();
 }
@@ -55,8 +61,10 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
         Effect.mapError((e) => SchemaMismatch.make({ details: e.message })),
       );
 
-      // Verses that fail RawVerseSchema decode as the catch-all member and are
-      // dropped here (unknown future shapes must not fail the whole chapter).
+      // A verse item without a number or without a content list fails
+      // RawVerseSchema, decodes as the catch-all member and is dropped here
+      // (an unknown future shape must not fail the whole chapter). The items
+      // inside a verse's content never drop it: toVerseText skips them.
       const verses: Verse[] = parsed.chapter.content
         .filter(isRawVerse)
         .map((v) => ({ number: v.number, text: toVerseText(v.content) }));
