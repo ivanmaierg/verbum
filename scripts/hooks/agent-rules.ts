@@ -23,6 +23,8 @@ export interface Parsed {
   readonly pipelines: ReadonlyArray<Pipeline>;
   // The text inside $( ), ` `, <( ) and >( ), to check as commands too.
   readonly nested: ReadonlyArray<string>;
+  // Here-document bodies, with the index of the pipeline that reads them.
+  readonly heredocs: ReadonlyArray<{ readonly pipeline: number; readonly body: string }>;
 }
 
 // The end of a $( ... ) or <( ... ) that starts at `open` (the "(").
@@ -55,7 +57,8 @@ export function parseShell(input: string): Parsed {
   let raw = "";
   let inWord = false;
   let skipNext = false; // the target of a redirection
-  const heredocs: Array<{ delimiter: string; stripTabs: boolean }> = [];
+  const heredocs: Array<{ delimiter: string; stripTabs: boolean; pipeline: number }> = [];
+  const bodies: Array<{ pipeline: number; body: string }> = [];
 
   const endWord = () => {
     if (!inWord) return;
@@ -154,12 +157,15 @@ export function parseShell(input: string): Parsed {
       if (c === "\n") {
         // Skip the bodies of the here-documents opened on this line.
         for (const doc of heredocs) {
+          const body: string[] = [];
           for (;;) {
             const end = input.indexOf("\n", i + 1);
             const line = input.slice(i + 1, end === -1 ? input.length : end);
             i = end === -1 ? input.length : end;
             if ((doc.stripTabs ? line.replace(/^\t+/, "") : line) === doc.delimiter || end === -1) break;
+            body.push(line);
           }
+          bodies.push({ pipeline: doc.pipeline, body: body.join("\n") });
         }
         heredocs.length = 0;
       }
@@ -205,7 +211,7 @@ export function parseShell(input: string): Parsed {
           j++;
         }
       }
-      heredocs.push({ delimiter, stripTabs });
+      heredocs.push({ delimiter, stripTabs, pipeline: pipelines.length });
       i = j - 1;
     } else if (c === ">" || c === "<") {
       // A redirection: drop it and its target. A digit before it (2>) is
@@ -228,7 +234,7 @@ export function parseShell(input: string): Parsed {
     }
   }
   endPipeline();
-  return { pipelines, nested };
+  return { pipelines, nested, heredocs: bodies };
 }
 
 // ── The checks ─────────────────────────────────────────────────────────────
@@ -239,13 +245,19 @@ export interface Refusal {
 }
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
+const INTERPRETERS = new Set([...SHELLS, "eval", "source", "."]);
 const FETCHERS = new Set(["curl", "wget"]);
 const DELETERS = new Set(["rm", "rmdir", "unlink"]);
 
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-// Options of env, sudo and doas that take a value as the next word.
-const WRAPPER_VALUE_FLAGS = new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "-S"]);
+// Options of each wrapper that take a value as the next word (sudo -u root).
+// sudo -S reads a password from stdin and takes no value.
+const WRAPPER_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  env: new Set(["-u", "-C", "-S"]),
+  sudo: new Set(["-u", "-g", "-p", "-C", "-D", "-r", "-t", "-U", "-T"]),
+  doas: new Set(["-u", "-C"]),
+};
 
 // The command without leading assignments and wrappers (env, sudo, ...).
 export function unwrap(words: ReadonlyArray<string>): string[] {
@@ -258,7 +270,7 @@ export function unwrap(words: ReadonlyArray<string>): string[] {
       i++;
       while (i < rest.length && rest[i]!.startsWith("-")) {
         // An option that takes a value (sudo -u root) skips the value too.
-        if (WRAPPER_VALUE_FLAGS.has(rest[i]!)) i++;
+        if (WRAPPER_VALUE_FLAGS[name]!.has(rest[i]!)) i++;
         i++;
       }
       continue;
@@ -355,24 +367,34 @@ function gitRefusals(args: ReadonlyArray<string>): Refusal[] {
   return out;
 }
 
-// A change of core.hooksPath: git config with that key (a read is fine), git
-// -c core.hooksPath=..., or a GIT_CONFIG_* setting that names it. Other
-// commands that only mention it (grep, rg) pass.
+// Commands that only read and may name core.hooksPath: searches, viewers, and
+// the read-only git subcommands below.
+const READ_ONLY = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack", "cat", "less", "head", "tail", "wc"]);
+const READ_ONLY_GIT = new Set(["grep", "log", "show", "diff"]);
+
+// A command that names core.hooksPath is refused, except a read: a search, a
+// viewer, a git config read, or a read-only git subcommand. Assignments
+// (GIT_CONFIG_KEY_0=core.hooksPath) and git options (-c, --config-env) that
+// name it are refused even then.
 function hooksPathRefusal(words: ReadonlyArray<string>): Refusal | null {
   const names = (w: string) => /core\.hookspath/i.test(w);
   if (!words.some(names)) return null;
   const cmd = unwrap(words);
-  const before = words.slice(0, words.length - cmd.length);
-  if (before.some((w) => /^GIT_CONFIG/.test(w) && names(w))) return HOOKS_PATH;
-  if (basename(cmd[0] ?? "") !== "git") return null;
+  if (words.slice(0, words.length - cmd.length).some(names)) return HOOKS_PATH;
+  const name = basename(cmd[0] ?? "");
+  if (READ_ONLY.has(name)) return null;
+  if (name !== "git") return HOOKS_PATH;
   const args = cmd.slice(1);
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "-c" && names(args[i + 1] ?? "")) return HOOKS_PATH;
-    if (/^-c./.test(args[i]!) && names(args[i]!)) return HOOKS_PATH;
+  let i = 0;
+  for (; i < args.length && args[i]!.startsWith("-"); i++) {
+    if (names(args[i]!) || (/^(-c|-C|--config-env|--git-dir|--work-tree|--namespace)$/.test(args[i]!) && names(args[++i] ?? ""))) {
+      return HOOKS_PATH;
+    }
   }
-  if (!args.includes("config")) return null;
+  const sub = args[i] ?? "";
+  if (READ_ONLY_GIT.has(sub)) return null;
   const readOnly = args.some((w) => ["--get", "--get-all", "--get-regexp", "get", "--list", "-l"].includes(w));
-  return readOnly ? null : HOOKS_PATH;
+  return sub === "config" && readOnly ? null : HOOKS_PATH;
 }
 
 // The targets of rm, rmdir or unlink that are outside `root` (or not plain).
@@ -448,6 +470,12 @@ export function shellRefusals(command: string, context: ShellContext, depth = 0)
     }
   }
   for (const inner of parsed.nested) out.push(...shellRefusals(inner, context, depth + 1));
+  // A here-document that a shell reads (bash <<EOF, cat <<EOF | sh) is commands.
+  for (const doc of parsed.heredocs) {
+    const pipeline = parsed.pipelines[doc.pipeline] ?? [];
+    const interpreted = pipeline.some((s) => INTERPRETERS.has(basename(unwrap(s.words)[0] ?? "")));
+    if (interpreted) out.push(...shellRefusals(doc.body, context, depth + 1));
+  }
   // One line per kind of refusal.
   return out.filter((r, k) => out.indexOf(r) === k);
 }

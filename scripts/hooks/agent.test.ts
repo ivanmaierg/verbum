@@ -135,6 +135,24 @@ describe("review follow-up of the agent hooks", () => {
     expect(refused("env GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_COUNT=1 git commit -m x")).toEqual([expect.stringContaining("core.hooksPath")]);
   });
 
+  it("checks a here-document that a shell reads (bash <<EOF, cat <<EOF | sh)", () => {
+    expect(refused(["bash <<'EOF'", "git push --force origin main", "EOF"].join("\n"))).toEqual([expect.stringContaining("force push")]);
+    expect(refused(["cat <<'EOF' | sh", "rm -rf /", "EOF"].join("\n"))).toEqual([expect.stringContaining("outside the repository")]);
+  });
+
+  it("refuses every change of the hooks path, also through export and --config-env, and passes reads", () => {
+    const exported = "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git commit -m x";
+    expect(refused(exported)).toEqual([expect.stringContaining("core.hooksPath")]);
+    expect(refused("git --config-env=core.hooksPath=VAR commit -m x")).toEqual([expect.stringContaining("core.hooksPath")]);
+    expect(refused("git grep -n core.hooksPath")).toEqual([]);
+    expect(refused("git -C . config --get core.hooksPath")).toEqual([]);
+  });
+
+  it("sudo -S takes no value: the command after it is still checked", () => {
+    expect(refused("echo pw | sudo -S rm -rf /etc/x")).toEqual([expect.stringContaining("outside the repository")]);
+    expect(refused("sudo -S git push --force")).toEqual([expect.stringContaining("force push")]);
+  });
+
   it("reads the value of a wrapper option: sudo -u root rm is still a delete", () => {
     expect(refused("sudo -u root rm -rf /etc/x")).toEqual([expect.stringContaining("outside the repository")]);
     expect(refused("env -u FOO rm -rf dist")).toEqual([]);
