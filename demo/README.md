@@ -24,7 +24,7 @@ A real verbum in the browser. The visitor starts a session; a route handler crea
 ```sh
 bun install --frozen-lockfile
 bun run typecheck
-bun test            # 108 tests; no network, no Vercel
+bun test            # 110 tests; no network, no Vercel
 bun run build       # two build passes; fails if a page's inline script is not in the policy
 bun run theme       # after a change to lib/tokens.ts
 ```

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 import { NotConfigured, bibleDeps, guarded, isSandboxUrl, publicHost, sessionDeps } from "../server/production";
 import { upstashStore } from "../server/store";
+import { isGone } from "../server/vercel-sandbox";
 
 describe("isSandboxUrl", () => {
   it("accepts only a wss address on the sandbox domain, default port, the bridge path", () => {
@@ -18,6 +19,16 @@ describe("isSandboxUrl", () => {
       "not a url",
     ]) {
       expect({ url, ok: isSandboxUrl(url) }).toEqual({ url, ok: false });
+    }
+  });
+});
+
+describe("isGone (a sandbox that does not exist any more)", () => {
+  it("is true for a 404 or a 410 of the platform, and false for every other error", () => {
+    expect(isGone({ response: { status: 404 } })).toBe(true);
+    expect(isGone({ response: { status: 410 } })).toBe(true);
+    for (const error of [{ response: { status: 500 } }, { response: { status: 429 } }, new Error("network"), undefined, null, "404"]) {
+      expect(isGone(error)).toBe(false);
     }
   });
 });

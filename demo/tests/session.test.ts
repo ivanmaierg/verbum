@@ -238,6 +238,18 @@ describe("POST /api/session-end", () => {
     expect((await end(s, { sessionId, token })).status).toBe(404);
   });
 
+  it("when the records cannot be written and the stop fails too: the address keeps its place until the time limit", async () => {
+    const s = setup({ failStop: true });
+    const put = s.store.put.bind(s.store);
+    s.store.put = (key, value, ttl) => (key.startsWith("demo:proxy:") ? Promise.reject(new Error("store: timeout")) : put(key, value, ttl));
+    expect((await start(s)).status).toBe(503);
+    expect(s.logs.join("\n")).toContain("stop failed");
+    // The sandbox may still run, so it still counts.
+    const again = await start(s);
+    expect(again.status).toBe(429);
+    expect(((await again.json()) as { error: string }).error).toBe("address-active");
+  });
+
   it("when the sandbox cannot be stopped: the session keeps its place and its record, and the end can be asked again", async () => {
     const s = setup({ failStop: true });
     const { sessionId, token } = (await (await start(s)).json()) as { sessionId: string; token: string };

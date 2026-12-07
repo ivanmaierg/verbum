@@ -156,9 +156,16 @@ export async function createSession(request: Request, deps: SessionDeps): Promis
     // The records could not be written, so nobody could end this session or
     // use it: the sandbox is stopped now, not at its time limit.
     deps.log?.(`session: records not written: ${error instanceof Error ? error.message : "unknown error"}`);
-    await deps.sandboxes.stop(started.id).catch(() => {});
+    let stopped = true;
+    try {
+      await deps.sandboxes.stop(started.id);
+    } catch (stopError) {
+      // The sandbox may still run: it keeps its places until its time limit.
+      stopped = false;
+      deps.log?.(`session: stop failed: ${stopError instanceof Error ? stopError.message : "unknown error"}`);
+    }
     await Promise.allSettled([
-      endSession(deps.store, address, sessionId),
+      ...(stopped ? [endSession(deps.store, address, sessionId)] : []),
       deps.store.remove(sessionKey(sessionId)),
       deps.store.remove(proxyKeyRecord(proxyKey)),
     ]);
@@ -195,8 +202,9 @@ export async function closeSession(request: Request, deps: SessionDeps): Promise
   try {
     await deps.sandboxes.stop(record.sandboxId);
   } catch (error) {
-    // The sandbox may still run: the session keeps its places and its
-    // record, so the page can ask again, and the limits stay true. The
+    // The sandbox may still run (a sandbox that is gone is not an error:
+    // the provider's stop succeeds for it). The session keeps its places and
+    // its record, so the page can ask again, and the limits stay true. The
     // places expire with the session's time limit.
     deps.log?.(`session: stop failed: ${error instanceof Error ? error.message : "unknown error"}`);
     return refuse(502, "stop", "The session could not be stopped. It ends by itself at its time limit.");

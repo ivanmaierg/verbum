@@ -87,6 +87,8 @@ describe("limits per address (Ivan's rule)", () => {
       await endSession(w.store, "alice", id);
     }
     expect(await admit(w.store, "alice", w.id(), w.now())).toEqual({ ok: false, code: "address-day" });
+    // The site's active set holds nothing of the failed session either.
+    for (let i = 0; i < 5; i++) expect(await admit(w.store, `visitor-${i}`, w.id(), w.now())).toEqual({ ok: true });
   });
 
   it("another address has its own limits", async () => {
@@ -103,11 +105,16 @@ describe("limits per address (Ivan's rule)", () => {
 
   it("when the store fails partway, every place already taken is given back", async () => {
     const w = world();
-    // The third reserve (the site's active set) fails once.
+    // The third reserve (the site's active set) fails once, after the store
+    // took the place: the answer was lost, not the write.
     let reserves = 0;
     const flaky: Store = {
       ...w.store,
-      reserve: (...args) => (++reserves === 3 ? Promise.reject(new Error("store: timeout")) : w.store.reserve(...args)),
+      reserve: async (...args) => {
+        const size = await w.store.reserve(...args);
+        if (++reserves === 3) throw new Error("store: timeout");
+        return size;
+      },
     };
     await expect(admit(flaky, "alice", w.id(), w.now())).rejects.toThrow("store: timeout");
     // Nothing is held: the address can start a session, and has its 5 of the day.

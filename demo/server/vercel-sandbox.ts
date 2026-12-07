@@ -18,6 +18,13 @@ import {
 } from "./config";
 import type { SandboxProvider } from "./sandbox";
 
+// isGone — the platform says the sandbox does not exist any more (HTTP 404
+// or 410 from the API).
+export function isGone(error: unknown): boolean {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+  return status === 404 || status === 410;
+}
+
 // `snapshotId` names the snapshot that holds the verbum binary, the bridge
 // binary, a synced translation and the unprivileged user (see
 // sandbox/build-snapshot.ts). It comes from the project's environment.
@@ -69,10 +76,17 @@ export function vercelSandboxProvider(snapshotId: string): SandboxProvider {
     },
     async stop(id) {
       const { Sandbox } = await sdk();
-      const sandbox = await Sandbox.get({ name: id });
-      await sandbox.stop();
-      // A session leaves nothing behind.
-      await sandbox.delete().catch(() => {});
+      // A sandbox that is gone is stopped: it ended at its time limit, or it
+      // was stopped before. Only an error that leaves it running is thrown.
+      try {
+        const sandbox = await Sandbox.get({ name: id });
+        await sandbox.stop();
+        // A session leaves nothing behind. A failed delete leaves a stopped
+        // sandbox, which is not an error for the caller.
+        await sandbox.delete().catch(() => {});
+      } catch (error) {
+        if (!isGone(error)) throw error;
+      }
     },
   };
 }
