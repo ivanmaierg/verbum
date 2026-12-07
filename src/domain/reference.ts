@@ -157,8 +157,15 @@ export const BOOK_ALIASES: Record<string, string> = {
   revelation: "REV", rev: "REV",
 };
 
+// A numbered book written with a space, the way its name is shown: "1 John
+// 3:16". The numeral (1, 2 or 3), the book token, then the chapter part.
+const NUMBERED_BOOK = /^([123])\s+(\S+)\s+(.+)$/;
+// The same without a chapter part: "1 John".
+const NUMBERED_BOOK_ONLY = /^([123])\s+(\S+)$/;
+
 // parseReference — the single parsing entry point for user references.
-// Accepts <book-alias> <chapter> or <book-alias> <chapter>:<verse>.
+// Accepts <book-alias> <chapter> or <book-alias> <chapter>:<verse>. A numbered
+// book may be written joined ("1john 3") or with a space ("1 John 3").
 // Returns a validated Reference or a ParseError — never throws (R1).
 export function parseReference(input: string): Result<Reference, ParseError> {
   const trimmed = input.trim();
@@ -179,19 +186,31 @@ export function parseReference(input: string): Result<Reference, ParseError> {
     };
   }
 
-  const rawBook = trimmed.slice(0, spaceIdx);
-  const rest = trimmed.slice(spaceIdx + 1).trim();
+  // "1 John" with no chapter: a known book without its chapter part, like
+  // "john". (A numeral before an unknown word is an unknown book, below.)
+  const bookOnly = NUMBERED_BOOK_ONLY.exec(trimmed);
+  if (bookOnly !== null && BOOK_ALIASES[`${bookOnly[1]}${bookOnly[2]}`.toLowerCase()] !== undefined) {
+    return { ok: false, error: { _tag: "MalformedChapterVerse", input: trimmed } };
+  }
+
+  // The book token: the text before the first space, or a numeral and the
+  // token after it ("1 John" is the alias "1john"). `typedBook` is the book as
+  // the user wrote it, for the error message.
+  const numbered = NUMBERED_BOOK.exec(trimmed);
+  const rawBook = numbered !== null ? `${numbered[1]}${numbered[2]}` : trimmed.slice(0, spaceIdx);
+  const typedBook = numbered !== null ? `${numbered[1]} ${numbered[2]}` : rawBook;
+  const rest = numbered !== null ? numbered[3]!.trim() : trimmed.slice(spaceIdx + 1).trim();
 
   // Resolve book alias case-insensitively (SCN-6).
   const canonicalId = BOOK_ALIASES[rawBook.toLowerCase()];
   if (canonicalId === undefined) {
-    return { ok: false, error: { _tag: "UnknownBook", input: rawBook } };
+    return { ok: false, error: { _tag: "UnknownBook", input: typedBook } };
   }
 
   const bookResult = makeBookId(canonicalId);
   if (!bookResult.ok) {
     // Should not happen — alias map only contains valid USFM codes.
-    return { ok: false, error: { _tag: "UnknownBook", input: rawBook } };
+    return { ok: false, error: { _tag: "UnknownBook", input: typedBook } };
   }
 
   // Parse <chapter>:<verse> or <chapter> (whole-chapter).
