@@ -56,38 +56,38 @@ describe("isColorEnabled — truth table", () => {
     }
   });
 
-  it("T1 default TTY → enabled", () => {
+  it("default TTY → enabled", () => {
     expect(isColorEnabled(ttyStream)).toBe(true);
   });
-  it("T2 default non-TTY → disabled", () => {
+  it("default non-TTY → disabled", () => {
     expect(isColorEnabled(pipeStream)).toBe(false);
   });
-  it("T3 NO_COLOR=1 TTY → disabled", () => {
+  it("NO_COLOR=1 TTY → disabled", () => {
     process.env.NO_COLOR = "1";
     expect(isColorEnabled(ttyStream)).toBe(false);
   });
-  it('T4 NO_COLOR="" TTY → enabled (empty = no opinion)', () => {
+  it('NO_COLOR="" TTY → enabled (empty = no opinion)', () => {
     process.env.NO_COLOR = "";
     expect(isColorEnabled(ttyStream)).toBe(true);
   });
-  it("T5 FORCE_COLOR=1 non-TTY → enabled", () => {
+  it("FORCE_COLOR=1 non-TTY → enabled", () => {
     process.env.FORCE_COLOR = "1";
     expect(isColorEnabled(pipeStream)).toBe(true);
   });
-  it("T6 FORCE_COLOR=0 TTY → disabled (npm convention)", () => {
+  it("FORCE_COLOR=0 TTY → disabled (npm convention)", () => {
     process.env.FORCE_COLOR = "0";
     expect(isColorEnabled(ttyStream)).toBe(false);
   });
-  it("T7 FORCE_COLOR=false TTY → disabled (npm convention)", () => {
+  it("FORCE_COLOR=false TTY → disabled (npm convention)", () => {
     process.env.FORCE_COLOR = "false";
     expect(isColorEnabled(ttyStream)).toBe(false);
   });
-  it("T8 NO_COLOR=1 + FORCE_COLOR=1 → disabled (NO_COLOR wins, no-color.org)", () => {
+  it("NO_COLOR=1 + FORCE_COLOR=1 → disabled (NO_COLOR wins, no-color.org)", () => {
     process.env.NO_COLOR = "1";
     process.env.FORCE_COLOR = "1";
     expect(isColorEnabled(pipeStream)).toBe(false);
   });
-  it("T9 FORCE_COLOR=true non-TTY → enabled", () => {
+  it("FORCE_COLOR=true non-TTY → enabled", () => {
     process.env.FORCE_COLOR = "true";
     expect(isColorEnabled(pipeStream)).toBe(true);
   });

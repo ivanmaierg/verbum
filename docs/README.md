@@ -21,3 +21,7 @@ This directory holds the design and decision history for `verbum`.
 3. Open **roadmap.md** to see where it's going.
 4. Skim **house-rules.md** before writing TypeScript — the rules that keep the hexagon and the Effect conventions consistent.
 5. Dive into **decisions/** when you ask "why was it built this way?".
+
+## How a change is tracked
+
+verbum uses ODD (Organic Driven Development). See [How a change is tracked](house-rules.md#how-a-change-is-tracked) in the house rules.

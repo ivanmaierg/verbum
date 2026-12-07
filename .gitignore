@@ -11,8 +11,8 @@ bun.lockb
 .bun/
 
 # Compiled binaries (from `bun build --compile`) — anchored to project root
-# so `verbum-*` does not accidentally match nested directories like
-# openspec/changes/archive/verbum-vod/.
+# so `verbum-*` does not accidentally match a nested directory whose name
+# starts with `verbum-`.
 /verbum
 /verbum-*
 

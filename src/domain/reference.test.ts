@@ -11,7 +11,7 @@ describe("parseReference", () => {
     expect(result.value.verses).toEqual({ start: 16, end: 16 });
   });
 
-  it("parses 'JOHN 3:16' case-insensitively — SCN-6", () => {
+  it("parses 'JOHN 3:16' case-insensitively", () => {
     const result = parseReference("JOHN 3:16");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -27,7 +27,7 @@ describe("parseReference", () => {
     expect(result.value.book as string).toBe("JHN");
   });
 
-  it("returns unknown_book for 'xyzzy 99:99' — SCN-3", () => {
+  it("returns unknown_book for 'xyzzy 99:99'", () => {
     const result = parseReference("xyzzy 99:99");
     expect(result.ok).toBe(false);
     if (result.ok) return;

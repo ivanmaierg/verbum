@@ -1,6 +1,6 @@
 // Why: run() owns the exit-code contract so that src/index.tsx stays a
 // one-liner entry point and tests can call run() directly without spawning
-// a process — REQ-11.
+// a process.
 
 import { Effect, Layer, Schema } from "effect";
 import { CliError, Command } from "effect/cli";

@@ -107,7 +107,7 @@ export const BOOK_ALIASES: Record<string, string> = {
   mark: "MRK", mrk: "MRK",
   // Luke
   luke: "LUK", luk: "LUK",
-  // John — SCN-6: "john", "JOHN", "Jn" all → "JHN"
+  // John: "john", "JOHN", "Jn" all → "JHN"
   john: "JHN", jhn: "JHN", jn: "JHN",
   // Acts
   acts: "ACT", act: "ACT",
@@ -201,7 +201,7 @@ export function parseReference(input: string): Result<Reference, ParseError> {
   const typedBook = numbered !== null ? `${numbered[1]} ${numbered[2]}` : rawBook;
   const rest = numbered !== null ? numbered[3]!.trim() : trimmed.slice(spaceIdx + 1).trim();
 
-  // Resolve book alias case-insensitively (SCN-6).
+  // Resolve book alias case-insensitively.
   const canonicalId = BOOK_ALIASES[rawBook.toLowerCase()];
   if (canonicalId === undefined) {
     return { ok: false, error: { _tag: "UnknownBook", input: typedBook } };

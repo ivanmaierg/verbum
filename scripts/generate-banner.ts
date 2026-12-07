@@ -19,7 +19,7 @@ function render(text: string): string[] {
 const verb = render("VERB");
 const um = render("VM");
 
-// Parity invariant I8: line counts MUST match. Without this guard the two
+// Parity invariant: line counts MUST match. Without this guard the two
 // halves cannot render on the same rows of the welcome screen.
 if (verb.length !== um.length) {
   console.error(

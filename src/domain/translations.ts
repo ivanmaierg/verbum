@@ -1,6 +1,6 @@
 // Why: a branded TranslationId prevents raw "BSB" strings from leaking across
 // layers — R6. DEFAULT_TRANSLATION_ID lives in the domain (not the CLI) so that
-// every future consumer (TUI, programmatic API) shares a single source — D1.
+// every future consumer (TUI, programmatic API) shares a single source.
 
 export type TranslationId = string & { readonly __brand: "TranslationId" };
 
@@ -19,5 +19,5 @@ export function makeTranslationId(s: string): TranslationId {
 }
 
 // Raw "BSB" is intentionally isolated here — any other file using the literal
-// is a review-blocker (REQ-3).
+// is a review-blocker.
 export const DEFAULT_TRANSLATION_ID: TranslationId = makeTranslationId("BSB");

@@ -25,7 +25,7 @@ const isTextItem = Schema.is(RawVerseTextItemSchema);
 
 // toVerse — joins the text segments (plain strings and { text } items) with
 // one space. Every other item is skipped: { noteId } footnote refs
-// (footnotes are out of v1 scope — R8, REQ-8), { lineBreak } breaks (the
+// (footnotes are out of v1 scope), { lineBreak } breaks (the
 // lines join with a space), { heading } inline headings (not verse text),
 // and any shape verbum does not know.
 // The segments marked wordsOfJesus become spans of the joined text; two

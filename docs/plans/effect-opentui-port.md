@@ -27,7 +27,7 @@
 | Coverage | 87.7 % lines overall. Domain, application, API: about 100 %. Gaps: `src/tui/reader/reader-screen.tsx` 13 %, `src/tui/reader/use-passage-fetch.ts` 9 %, `src/cli/render.ts` 46 %. |
 | Build | `bun build --compile src/index.tsx --outfile verbum` → 67 MB binary |
 | CI | `.github/workflows/ci.yml` on push and PR to `main`: install, test, compile, 2 smoke runs (`john 3:16` must contain "loved"; `xyzzy 99:99` must exit 2). Last run green on 2026-05-13. |
-| Process | OpenSpec SDD (11 archived changes in `openspec/changes/archive/`), ADRs 0001–0010 in `docs/decisions/`, 14 house rules in `docs/house-rules.md` |
+| Process | OpenSpec SDD with 11 archived changes at that date (OpenSpec was removed later; the workflow is ODD, see `docs/house-rules.md`), ADRs 0001–0010 in `docs/decisions/`, 14 house rules in `docs/house-rules.md` |
 
 ### 2.2 Dependencies
 
@@ -72,7 +72,7 @@ Data: fetched live from `https://bible.helloao.org/api/{translation}/{book}/{cha
 3. README and roadmap promise `--format json|markdown`. Not built: `verbum john 3:16 --format json` → parse error, exit 2.
 4. Verse ranges (`john 3:16-18`) are not parsed (exit 2). A whole chapter (`john 3`) works.
 5. Open PR [#16](https://github.com/ivanmaierg/verbum/pull/16) (translation picker, +2,174 / −56, mergeable, CI green in May). It adds `getTranslations()` to the port and a `Translation` type. Never merged.
-6. `openspec/config.yaml` still says the house rules exist for a Go port. ADR 0010 dropped that.
+6. The OpenSpec config still said the house rules exist for a Go port. ADR 0010 dropped that. (OpenSpec was removed later, so this item is closed.)
 7. **ADR 0010 explicitly rejected Effect-TS** ("full rewrite of the error model … overkill"). The port needs a new ADR that supersedes it.
 
 ### 2.5 OpenTUI upgrade check (scratch copy)
@@ -277,7 +277,7 @@ Add `@effect/ui-opentui@4.2.0`. Do the work in 3 slices; each one ships.
 
 ### Phase 6 — Clean-up (S)
 
-- Update `docs/architecture.md`, house rules, the ADR index, `openspec/config.yaml` and the README stack table.
+- Update `docs/architecture.md`, house rules, the ADR index and the README stack table.
 - Remove dead code. Compare binary size and cold start of `verbum john 3:16` with today (67 MB).
 
 ### 6.1 Rewrite vs keep
@@ -322,7 +322,7 @@ Total: about 4–6 weeks of evenings for one person. Phases 0–3 (about 1.5–2
 | D6 | Storage | cache + JSON prefs on `KeyValueStore` / SQLite now (`effect/sql`) | `KeyValueStore` now; SQLite at roadmap v4 |
 | D7 | Version policy | exact pins / caret ranges | Exact pins while the UI modules are unstable |
 | D8 | Runtime | Bun / Node 26.4+ with `--experimental-ffi` | Bun (no flag, `bun build --compile` already in place) |
-| D9 | Process | OpenSpec SDD for every phase / only for phases 1 and 4 | Phases 1 and 4 change contracts: use SDD there; lighter for the rest |
+| D9 | Process | **closed:** the port was tracked with ODD, one feature document for all phases. OpenSpec was removed later. | — |
 | D10 | Phase 0 now, independent of the port | yes / fold into Phase 1 | Yes: user-visible bug and broken CI |
 
 ## 9. Alternatives (short)
@@ -341,7 +341,7 @@ Feasible on paper: Effect UI's renderer talks only to a public `Host<Node>` inte
 
 ### 9.4 Restart fresh instead of porting
 
-A new repo from `bun create` with Effect 4 + `@effect/ui-opentui`, copying only the pure domain and the verse-pool data. For: no bridge, no mixed period, no house-rule fight; the app is small. Against: the value of verbum is the domain and the 240 tests (1,012 lines of reducer tests pin fixed UX bugs such as the chapter-phase edit bug from PR #15), plus the ADR and OpenSpec trail; a restart copies most of that anyway and has no working reader until the end. **Recommendation: port in place.** Re-check at the end of Phase 1: if the bridge and old layout cost more than they save, switch to a fresh layout then.
+A new repo from `bun create` with Effect 4 + `@effect/ui-opentui`, copying only the pure domain and the verse-pool data. For: no bridge, no mixed period, no house-rule fight; the app is small. Against: the value of verbum is the domain and the 240 tests (1,012 lines of reducer tests pin fixed UX bugs such as the chapter-phase edit bug from PR #15), plus the ADR trail and the records of past changes; a restart copies most of that anyway and has no working reader until the end. **Recommendation: port in place.** Re-check at the end of Phase 1: if the bridge and old layout cost more than they save, switch to a fresh layout then.
 
 ## 10. Sources
 

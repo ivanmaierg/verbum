@@ -260,6 +260,15 @@ Detailed examples in `ui-sketches.md`. Implementation pattern in [ADR 0007](deci
 
 The schema-stable JSON output is the foundation for v11 (LLM/MCP integration) — once we ship a stable structured format, an MCP server is a thin transport adapter on top of the same use cases.
 
+### CLI behavior decisions
+
+These decisions are in force. The tests pin each one.
+
+- **Color.** verbum decides color for each stream on its own (`src/cli/ansi.ts`). A non-empty `NO_COLOR` turns color off. If not, `FORCE_COLOR` decides: `0` or `false` turns color off, any other non-empty value turns it on. If not, color is on only when the stream is a TTY. This is the npm convention.
+- **Loading spinner.** The spinner goes to stderr only, so stdout stays clean for a pipe (`src/cli/loading.ts`). verbum never writes a spinner to a stream that is not a TTY, also with `FORCE_COLOR` set: the cursor returns would corrupt a log or a captured output. On a TTY, `NO_COLOR` and `FORCE_COLOR=0` turn it off. The first frame shows at once, before the timer, so a fast command still shows it. The spinner gate is a copy of the color gate on purpose: the two can then change independently.
+- **Verse of the day.** `verbum vod` picks from a pool of 365 references: `dayOfYear(date) % pool.length`, with the local date (`src/application/verse-pool.ts`). 365 entries give one verse for each day with no repeat in a year. The pool holds references only. verbum fetches the text through the same path as `verbum <reference>`, so the output is identical.
+- **Footnotes.** verbum drops the footnote marks from the verse text and joins the text segments (`src/api/hello-ao-bible-repository.ts`). Footnotes come back with the footnotes UI at roadmap v6.
+
 ## Core flows
 
 ### Flow 1 — One-shot verse lookup (CLI)

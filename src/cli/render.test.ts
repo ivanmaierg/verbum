@@ -1,5 +1,5 @@
 // src/cli/render.test.ts — unit tests for CLI render functions.
-// Pre-change baselines captured before render.ts edits to lock I10/I11/I12 invariants.
+// With color disabled the output must be byte-identical to the plain text.
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import {
@@ -72,7 +72,7 @@ function restoreEnv() {
 
 // --- renderPassage ---
 
-describe("renderPassage — color disabled (identity baseline, I10/I12)", () => {
+describe("renderPassage — color disabled (identity baseline)", () => {
   beforeEach(forceNoColor);
   afterEach(restoreEnv);
 
@@ -81,7 +81,7 @@ describe("renderPassage — color disabled (identity baseline, I10/I12)", () => 
   });
 });
 
-describe("renderPassage — color enabled (text token = identity in v1, I12)", () => {
+describe("renderPassage — color enabled (text token = identity in v1)", () => {
   beforeEach(forceColor);
   afterEach(restoreEnv);
 
@@ -92,7 +92,7 @@ describe("renderPassage — color enabled (text token = identity in v1, I12)", (
 
 // --- renderParseError ---
 
-describe("renderParseError — color disabled (I11)", () => {
+describe("renderParseError — color disabled", () => {
   beforeEach(forceNoColor);
   afterEach(restoreEnv);
 
@@ -101,7 +101,7 @@ describe("renderParseError — color disabled (I11)", () => {
   });
 });
 
-describe("renderParseError — color enabled (S10)", () => {
+describe("renderParseError — color enabled", () => {
   beforeEach(forceColor);
   afterEach(restoreEnv);
 
@@ -112,7 +112,7 @@ describe("renderParseError — color enabled (S10)", () => {
 
 // --- renderRepoError ---
 
-describe("renderRepoError — color disabled (I11)", () => {
+describe("renderRepoError — color disabled", () => {
   beforeEach(forceNoColor);
   afterEach(restoreEnv);
 
@@ -121,7 +121,7 @@ describe("renderRepoError — color disabled (I11)", () => {
   });
 });
 
-describe("renderRepoError — color enabled (S10)", () => {
+describe("renderRepoError — color enabled", () => {
   beforeEach(forceColor);
   afterEach(restoreEnv);
 
