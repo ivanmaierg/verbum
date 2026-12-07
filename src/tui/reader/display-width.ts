@@ -33,10 +33,21 @@ export const HINT_SEPARATOR = "  •  ";
 // fitHints — the key hints joined, dropping hints from the left until the
 // rest fits in `width` columns. The last hints are the ones a reader needs
 // most (palette, quit).
-export function fitHints(hints: readonly string[], width: number): string {
+export function fitHints(hints: readonly string[], width: number, separator: string = HINT_SEPARATOR): string {
   for (let from = 0; from < hints.length; from++) {
-    const line = hints.slice(from).join(HINT_SEPARATOR);
+    const line = hints.slice(from).join(separator);
     if (displayWidth(line) <= width) return line;
   }
   return "";
+}
+
+// truncateWidth — `text` cut to at most `width` columns, with an ellipsis.
+export function truncateWidth(text: string, width: number): string {
+  if (displayWidth(text) <= width) return text;
+  let out = "";
+  for (const ch of text) {
+    if (displayWidth(out + ch) > width - 1) break;
+    out += ch;
+  }
+  return width <= 0 ? "" : out + "…";
 }
