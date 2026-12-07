@@ -66,6 +66,18 @@ fix(cache): clear removes only the files verbum wrote
 The longer explanation goes here.
 ```
 
+## Hooks for coding agents
+
+[AGENTS.md](AGENTS.md) has the rules for any coding agent. For Claude Code, the tracked `.claude/settings.json` adds hooks that run `scripts/hooks/agent.ts` and reuse the rules of the git hooks:
+
+| When | Refused |
+|---|---|
+| Before a shell command | `--no-verify` on `git commit`, `git push` or `git merge`; a force push (`--force`, `-f`, `--force-with-lease`, `+branch`); `git push --mirror`; a push of a ref that is not a branch or a tag; a change of `core.hooksPath`; a script from the network piped into a shell (`curl … \| sh`, `bash <(wget …)`); a delete (`rm`, `rmdir`, `unlink`) whose target is outside the repository or is not a plain path. |
+| Before a file is written or edited | New text with private data (the rules above, your private terms included) or a possible secret (gitleaks), in a file that git would track. Files outside the repository and ignored files are not checked. |
+| After a file is written or edited | The same check on the whole file; the agent is told what to remove. |
+
+A refusal says what was refused and what to do instead; it never prints the matched value. The settings also deny reads of `.env` files (except `.env.example` and `.env.sample`) and of private keys. The shell parser is best effort: the git hooks and CI stay the real gate.
+
 ## Make a change
 
 1. Branch from `main`.
