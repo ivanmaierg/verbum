@@ -3,7 +3,7 @@
 // service. Clients never import use cases, adapters or runtime wiring; this
 // boundary is checked by src/core/import-rule.test.ts.
 
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Semaphore } from "effect";
 import { BibleRepository } from "@/application/ports/bible-repository";
 import { getPassage } from "@/application/get-passage";
 import { getChapter } from "@/application/get-chapter";
@@ -76,12 +76,31 @@ export interface SyncReport {
   readonly skippedBooks: ReadonlyArray<string>;
 }
 
-// Parallel chapter requests during a sync: fast, and polite to a free API.
-export const SYNC_CONCURRENCY = 8;
+// A sync downloads about 1,189 chapters from a free API that belongs to
+// someone else. At most SYNC_CONCURRENCY requests run at once, and each of
+// them is followed by a pause of SYNC_PAUSE_MS before the same worker sends
+// the next one: about 10 requests per second in practice, never a burst.
+// A chapter that the cache says it held ("memory" or "disk") costs no
+// request and no pause; every other answer is treated as a request.
+export const SYNC_CONCURRENCY = 4;
+export const SYNC_PAUSE_MS = 250;
+
+// A prefetch request that gets no answer gives up after this long, so it
+// cannot hold the prefetch lock for good.
+export const PREFETCH_TIMEOUT_MS = 20_000;
+
+export interface VerbumOptions {
+  // For tests: how the sync waits between requests, and how long a prefetch
+  // request may take.
+  readonly pause?: (ms: number) => Effect.Effect<void>;
+  readonly prefetchTimeoutMs?: number;
+}
 
 export class Verbum extends Context.Service<Verbum, VerbumShape>()("verbum/Verbum") {}
 
-export const makeVerbum = Effect.gen(function* () {
+export const makeVerbumWith = (options: VerbumOptions = {}) => Effect.gen(function* () {
+  const pause = options.pause ?? ((ms: number) => Effect.sleep(ms));
+  const prefetchTimeout = options.prefetchTimeoutMs ?? PREFETCH_TIMEOUT_MS;
   const repo = yield* BibleRepository;
   const cache = yield* ChapterCache;
   const preferences = yield* PreferencesStore;
@@ -89,25 +108,46 @@ export const makeVerbum = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const withRepo = Effect.provideService(BibleRepository, repo);
 
+  // The prefetch stays bounded. Every readChapter is a new "read": `reads`
+  // counts them. A prefetch belongs to the read that started it, and it asks
+  // for a neighbor only while that read is still the latest one. One lock
+  // holds every prefetch request, so at most one runs at a time, whatever
+  // the reader does (a reader that holds the next-chapter key starts many
+  // reads; the prefetches of the reads it left never send a request).
+  let reads = 0;
+  const prefetchLock = yield* Semaphore.make(1);
+
   // prefetchNeighbors — warm chapter − 1 and + 1 (inside the book) through the
-  // repository chain (memory → disk → network). Fire and forget: errors are
-  // ignored, the caller never waits.
-  const prefetchNeighbors = (ref: Reference, translationId: TranslationId) => {
+  // repository chain (memory → disk → network), one after the other. Fire and
+  // forget: errors are ignored, the caller never waits. A request that is
+  // already on its way is not stopped (the reader often moved to that very
+  // chapter and shares the lookup); the next one is not started.
+  const prefetchNeighbors = (ref: Reference, translationId: TranslationId, read: number) => {
     const last = chaptersForBook(ref.book);
     const neighbors = [ref.chapter - 1, ref.chapter + 1].filter((c) => c >= 1 && c <= last);
     return Effect.forEach(
       neighbors,
-      (chapter) => Effect.ignore(repo.getChapter(translationId, ref.book, chapter)),
-      { concurrency: "unbounded", discard: true },
+      (chapter) =>
+        prefetchLock.withPermits(1)(
+          Effect.suspend(() =>
+            read === reads
+              ? Effect.ignore(Effect.timeout(repo.getChapter(translationId, ref.book, chapter), prefetchTimeout))
+              : Effect.void,
+          ),
+        ),
+      { concurrency: 1, discard: true },
     ).pipe(Effect.forkIn(scope), Effect.asVoid);
   };
 
   const readPassage = (ref: Reference) => getPassage(ref).pipe(withRepo);
   const readChapter = (ref: Reference, translationId: TranslationId = DEFAULT_TRANSLATION_ID) =>
-    getChapter(ref, translationId).pipe(
-      withRepo,
-      Effect.tap(() => prefetchNeighbors(ref, translationId)),
-    );
+    Effect.suspend(() => {
+      const read = ++reads;
+      return getChapter(ref, translationId).pipe(
+        withRepo,
+        Effect.tap(() => prefetchNeighbors(ref, translationId, read)),
+      );
+    });
 
   const syncTranslation = (
     translationId: TranslationId,
@@ -132,12 +172,18 @@ export const makeVerbum = Effect.gen(function* () {
         chapters,
         ({ book, chapter }) =>
           repo.getChapter(translationId, book, chapter).pipe(
+            // A chapter cost a request unless the cache says it held it; a
+            // failure cost one too.
+            Effect.map((fetched) => fetched.source !== "memory" && fetched.source !== "disk"),
             Effect.catch((error) =>
-              Effect.sync(() =>
-                error._tag === "ChapterNotFound" ? void absent++ : void failed.push(`${book} ${chapter}`),
-              ),
+              Effect.sync(() => {
+                if (error._tag === "ChapterNotFound") absent++;
+                else failed.push(`${book} ${chapter}`);
+                return true;
+              }),
             ),
-            Effect.andThen(Effect.suspend(() => onProgress(++done, total))),
+            Effect.tap(() => Effect.suspend(() => onProgress(++done, total))),
+            Effect.flatMap((requested) => (requested ? pause(SYNC_PAUSE_MS) : Effect.void)),
           ),
         { concurrency: SYNC_CONCURRENCY, discard: true },
       );
@@ -178,6 +224,8 @@ export const makeVerbum = Effect.gen(function* () {
     clearCache: cache.clear,
   } satisfies VerbumShape;
 });
+
+export const makeVerbum = makeVerbumWith();
 
 // VerbumLayer needs the repository, the cache and the preferences store;
 // AppLayer provides them.
