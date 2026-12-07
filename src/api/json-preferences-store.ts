@@ -138,7 +138,12 @@ export const makeJsonPreferencesStore = (directory: string) =>
       writes.withPermits(1)(readPreferences.pipe(Effect.map(change), Effect.flatMap(writeAtomically)));
 
     return {
-      loadSession: Effect.map(loadPreferences, sessionOf),
+      // A session whose translation id has another shape is no session: the
+      // id would go into a request URL and a cache file name.
+      loadSession: Effect.map(loadPreferences, (prefs) => {
+        const session = sessionOf(prefs);
+        return session !== undefined && isTranslationId(session.translationId) ? session : undefined;
+      }),
       saveSession: (session: Session) => update((prefs) => ({ ...prefs, session })),
       loadFavorites: Effect.map(loadPreferences, favoritesOf),
       setFavorite: (id: string, favorite: boolean) =>

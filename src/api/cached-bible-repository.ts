@@ -9,7 +9,7 @@ import type { BibleRepositoryShape } from "@/application/ports/bible-repository"
 import { CacheError } from "@/domain/errors";
 import type { Chapter } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
-import { makeTranslationId, type TranslationId } from "@/domain/translations";
+import { isTranslationId, makeTranslationId, type TranslationId } from "@/domain/translations";
 import { isInertText } from "@/domain/inert-text";
 
 // Bump CACHE_VERSION when the adapter's parsing changes what a Chapter holds:
@@ -88,6 +88,8 @@ export const makeCachedBibleRepository = (inner: BibleRepositoryShape) =>
 
     const getChapter = (translationId: TranslationId, book: BookId, chapter: number) =>
       Effect.gen(function* () {
+        // A cache key is a file name: an id of another shape never makes one.
+        if (!isTranslationId(translationId)) return yield* inner.getChapter(translationId, book, chapter);
         const key = cacheKey(translationId, book, chapter);
         const hit = yield* read(key);
         if (hit !== undefined) {
@@ -106,7 +108,9 @@ export const makeCachedBibleRepository = (inner: BibleRepositoryShape) =>
           Effect.orElseSucceed(() => undefined),
         );
         if (hit !== undefined && hit.translations.length > 0) {
-          return hit.translations.map((t) => ({ ...t, id: makeTranslationId(t.id) }));
+          return hit.translations
+            .filter((t) => isTranslationId(t.id))
+            .map((t) => ({ ...t, id: makeTranslationId(t.id) }));
         }
         const fresh = yield* inner.getTranslations();
         if (fresh.length > 0) {
