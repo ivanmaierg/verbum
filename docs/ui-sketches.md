@@ -77,7 +77,7 @@ The 3D effect comes from:
 - The bookmark ribbon (`┃` `/` `▼`) dangling from the right page
 - Drop shadow `░░░` on the desk surface beneath the book
 
-> **Implementation note.** The verse text inside the book is currently sliced by character index in `welcome-screen.tsx` (33-char windows per page-row), which can break words mid-token (e.g. `"world that H"` / `"e gave..."`). The mockup above shows the intended word-aware layout; promoting the slicer to a word-aware wrapper is a known follow-up.
+> **Implementation note.** The verse text inside the book is wrapped by words and each page is padded by display width (`bookVerseRows` in `src/tui/app/view.ts`), so no word is cut and the right border stays in place. The book is shown only when the terminal has room for it (73 columns, 24 rows); a smaller terminal shows the wordmark and the hint.
 
 ### `verbum --version` (compact)
 
@@ -241,7 +241,7 @@ Each chapter cell is a fixed width (5 chars). Selected chapter has `accent` back
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-**Layout (built 2026-12-06: favorites first, each with a ★; no section headers yet):** Favorites section at the top (if any exist), then all translations grouped by language. Current translation marked `(current)`. With 1000+ translations available from helloao.org, favorites turn the picker from "endless scroll" into "two clicks."
+**Layout (built 2026-12-06: favorites first, each with a ★, then the translation being read, marked `(current)`, then the rest; no section headers yet):** Favorites section at the top (if any exist), then all translations grouped by language. Current translation marked `(current)`. With 1000+ translations available from helloao.org, favorites turn the picker from "endless scroll" into "two clicks." The list shows the rows that fit the terminal, around the selection; every row is padded and cut by display width.
 
 **Interactions:**
 
@@ -426,6 +426,8 @@ Schema-stable across versions. Each verse is a discrete object — an LLM can qu
 | Vertical padding inside sections | 1 line |
 | Horizontal padding inside borders | 2 chars |
 | Minimum terminal size | 60 cols × 20 rows (gracefully degrade below) |
+| Reading page | as many verses as fit the body rows (wrapped rows + one blank row between verses); `[` `]` move by that page |
+| Key hints | hints that do not fit the frame width are dropped from the left |
 | Overlays (palette, picker) | centered, 80% width up to 60 chars max, height fits content |
 
 ## Typography
