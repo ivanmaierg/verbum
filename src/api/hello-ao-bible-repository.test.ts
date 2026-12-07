@@ -10,6 +10,7 @@ import type { Chapter } from "@/domain/passage";
 import { jsonResponse, stubFetch } from "@/testing/stub-layers";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 import translationsJson from "@/api/__fixtures__/available-translations.json" with { type: "json" };
+import psalm12Json from "@/api/__fixtures__/psalm-12-bsb.json" with { type: "json" };
 
 const bsb = DEFAULT_TRANSLATION_ID;
 const jhn = (() => {
@@ -94,6 +95,69 @@ describe("HelloAoBibleRepositoryLayer", () => {
       expect(v16!.text).toBe(
         "For God so loved the world that He gave His one and only Son, that everyone who believes in Him shall not perish but have eternal life.",
       );
+    });
+  });
+
+  // Found 2026-12-06: Psalm 12 (BSB) showed 6 of its 8 verses. The API marks a
+  // line break inside a verse as { lineBreak: true }; the verse schema
+  // rejected that item, and the whole verse was dropped.
+  describe("verse content items that are not text", () => {
+    const chapterWith = (verses: unknown[]) => ({
+      translation: { id: "BSB" },
+      book: { id: "JHN" },
+      chapter: { number: 3, content: verses },
+    });
+    const versesOf = async (body: unknown) => {
+      const { outcome } = await fetchJohn3(() => jsonResponse(body));
+      if (!outcome.ok) throw new Error(`expected success, got ${JSON.stringify(outcome.error)}`);
+      return outcome.value.verses;
+    };
+
+    it("Psalm 12 (BSB, as the API returns it) has its 8 verses", async () => {
+      const verses = await versesOf(psalm12Json);
+      expect(verses.map((v) => v.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    });
+
+    it("a line break inside a verse joins its lines with one space", async () => {
+      const verses = await versesOf(psalm12Json);
+      expect(verses[0]!.text).toBe(
+        "For the choirmaster. According to Sheminith. A Psalm of David. Help, O LORD, for the godly are no more; the faithful have vanished from among men.",
+      );
+      expect(verses[5]!.text).toBe(
+        "The words of the LORD are flawless, like silver refined in a furnace, like gold purified sevenfold.",
+      );
+    });
+
+    it("a paragraph break inside a verse is treated the same way", async () => {
+      const verses = await versesOf(
+        chapterWith([{ type: "verse", number: 11, content: ["“No one, Lord,”", { lineBreak: true, paragraph: "p" }, "she answered."] }]),
+      );
+      expect(verses).toEqual([{ number: 11, text: "“No one, Lord,” she answered." }]);
+    });
+
+    it("a heading inside a verse is not verse text, and the verse is kept", async () => {
+      const verses = await versesOf(
+        chapterWith([{ type: "verse", number: 4, content: ["Take me away with you.", { heading: "The Friends" }, "We will rejoice."] }]),
+      );
+      expect(verses).toEqual([{ number: 4, text: "Take me away with you. We will rejoice." }]);
+    });
+
+    it("an item of a shape verbum does not know is skipped, and the verse is kept", async () => {
+      const verses = await versesOf(
+        chapterWith([{ type: "verse", number: 2, content: ["first", { somethingNew: 1 }, 42, null, ["nested"], "second"] }]),
+      );
+      expect(verses).toEqual([{ number: 2, text: "first second" }]);
+    });
+
+    it("a verse without a number or without a content list is still dropped, and the chapter still loads", async () => {
+      const verses = await versesOf(
+        chapterWith([
+          { type: "verse", content: ["no number"] },
+          { type: "verse", number: 2, content: "not a list" },
+          { type: "verse", number: 3, content: ["kept"] },
+        ]),
+      );
+      expect(verses).toEqual([{ number: 3, text: "kept" }]);
     });
   });
 
