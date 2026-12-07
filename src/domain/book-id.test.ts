@@ -14,7 +14,7 @@ describe("makeBookId", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("rejects unknown input 'xyzzy' with kind unknown_book — SCN-3", () => {
+  it("rejects unknown input 'xyzzy' with kind unknown_book", () => {
     const result = makeBookId("xyzzy");
     expect(result.ok).toBe(false);
     if (result.ok) return;

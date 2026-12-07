@@ -16,7 +16,7 @@ export function pickVerseForDate(
   pool: readonly PoolEntry[],
 ): PoolEntry {
   const idx = dayOfYear(date) % pool.length;
-  // pool.length is 365 by invariant I1; pool[idx] is always defined.
+  // pool.length is 365 (a test pins it); pool[idx] is always defined.
   // Non-null assertion is local and justified — the alternative (Result) would
   // pollute every caller for a branch that cannot fire.
   return pool[idx]!;

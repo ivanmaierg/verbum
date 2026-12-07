@@ -45,47 +45,47 @@ describe("isSpinnerEnabled — truth table", () => {
     }
   });
 
-  it("S1 TTY no env → true", () => {
+  it("TTY no env → true", () => {
     const { stream } = fakeStream(true);
     expect(isSpinnerEnabled(stream)).toBe(true);
   });
 
-  it("S2 pipe no env → false", () => {
+  it("pipe no env → false", () => {
     const { stream } = fakeStream(false);
     expect(isSpinnerEnabled(stream)).toBe(false);
   });
 
-  it("S3 TTY NO_COLOR=1 → false", () => {
+  it("TTY NO_COLOR=1 → false", () => {
     process.env.NO_COLOR = "1";
     const { stream } = fakeStream(true);
     expect(isSpinnerEnabled(stream)).toBe(false);
   });
 
-  it('S4 TTY NO_COLOR="" → true (empty = no opinion)', () => {
+  it('TTY NO_COLOR="" → true (empty = no opinion)', () => {
     process.env.NO_COLOR = "";
     const { stream } = fakeStream(true);
     expect(isSpinnerEnabled(stream)).toBe(true);
   });
 
-  it("S5 pipe FORCE_COLOR=1 → true (FORCE_COLOR wins over isTTY=false)", () => {
+  it("pipe FORCE_COLOR=1 → true (FORCE_COLOR wins over isTTY=false)", () => {
     process.env.FORCE_COLOR = "1";
     const { stream } = fakeStream(false);
     expect(isSpinnerEnabled(stream)).toBe(true);
   });
 
-  it("S6 TTY FORCE_COLOR=0 → false (npm convention)", () => {
+  it("TTY FORCE_COLOR=0 → false (npm convention)", () => {
     process.env.FORCE_COLOR = "0";
     const { stream } = fakeStream(true);
     expect(isSpinnerEnabled(stream)).toBe(false);
   });
 
-  it("S7 TTY FORCE_COLOR=false → false (npm convention)", () => {
+  it("TTY FORCE_COLOR=false → false (npm convention)", () => {
     process.env.FORCE_COLOR = "false";
     const { stream } = fakeStream(true);
     expect(isSpinnerEnabled(stream)).toBe(false);
   });
 
-  it("S8 NO_COLOR=1 + FORCE_COLOR=1 → false (NO_COLOR wins, no-color.org)", () => {
+  it("NO_COLOR=1 + FORCE_COLOR=1 → false (NO_COLOR wins, no-color.org)", () => {
     process.env.NO_COLOR = "1";
     process.env.FORCE_COLOR = "1";
     const { stream } = fakeStream(false);

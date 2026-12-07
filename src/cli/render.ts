@@ -11,7 +11,7 @@ import { error, isColorEnabled } from "./ansi";
 
 // formatParseError / formatRepoError return plain text; the public wrappers
 // apply the color gate. `match` is exhaustive: a new variant is a compile
-// error here — R5, REQ-11. The UnknownBook message MUST name the token (SCN-3).
+// error here — R5. The UnknownBook message MUST name the token.
 const formatParseError = ParseError.match({
   EmptyInput: () => "Error: reference cannot be empty. Try: verbum john 3:16",
   UnknownBook: (err) =>
@@ -64,7 +64,7 @@ export function renderRepoError(err: RepoError): string {
 }
 
 export function renderPassage(passage: Passage): string {
-  // text token is identity in v1 (spec I12). No wrap. isColorEnabled call kept so the
+  // text token is identity in v1. No wrap. isColorEnabled call kept so the
   // infrastructure is exercised and future reference-label wrapping is a one-liner.
   const _enabled = isColorEnabled(process.stdout);
   void _enabled;

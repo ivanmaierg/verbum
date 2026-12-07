@@ -705,7 +705,7 @@ describe("readerReducer", () => {
   });
 
   describe("VersePickerMovedDown", () => {
-    it("increments selectedIndex by 10 (SCENARIO-09, normal)", () => {
+    it("increments selectedIndex by 10 (normal)", () => {
       const passage = makePassage(21);
       const state = { ...makeLoaded(passage, 0, 0), versePicker: { selectedIndex: 5 } } as ReaderState;
       const next = dispatch(state, { type: "VersePickerMovedDown" });
@@ -713,7 +713,7 @@ describe("readerReducer", () => {
       expect(next.versePicker?.selectedIndex).toBe(15);
     });
 
-    it("clamps at passage.verses.length - 1 (SCENARIO-09, clamped)", () => {
+    it("clamps at passage.verses.length - 1 (clamped)", () => {
       const passage = makePassage(21);
       const state = { ...makeLoaded(passage, 0, 0), versePicker: { selectedIndex: 15 } } as ReaderState;
       const next = dispatch(state, { type: "VersePickerMovedDown" });
@@ -729,7 +729,7 @@ describe("readerReducer", () => {
   });
 
   describe("VersePickerMovedUp", () => {
-    it("decrements selectedIndex by 10, clamped to 0 (SCENARIO-10)", () => {
+    it("decrements selectedIndex by 10, clamped to 0", () => {
       const passage = makePassage(21);
       const state = { ...makeLoaded(passage, 0, 0), versePicker: { selectedIndex: 3 } } as ReaderState;
       const next = dispatch(state, { type: "VersePickerMovedUp" });
@@ -745,7 +745,7 @@ describe("readerReducer", () => {
   });
 
   describe("VersePickerMovedRight", () => {
-    it("increments by 1, clamped to verses.length - 1 (SCENARIO-11)", () => {
+    it("increments by 1, clamped to verses.length - 1", () => {
       const passage = makePassage(5);
       const state = { ...makeLoaded(passage, 0, 0), versePicker: { selectedIndex: 4 } } as ReaderState;
       const next = dispatch(state, { type: "VersePickerMovedRight" });
@@ -761,7 +761,7 @@ describe("readerReducer", () => {
   });
 
   describe("VersePickerMovedLeft", () => {
-    it("decrements by 1, clamped to 0 (SCENARIO-12)", () => {
+    it("decrements by 1, clamped to 0", () => {
       const passage = makePassage(5);
       const state = { ...makeLoaded(passage, 0, 0), versePicker: { selectedIndex: 0 } } as ReaderState;
       const next = dispatch(state, { type: "VersePickerMovedLeft" });
@@ -777,7 +777,7 @@ describe("readerReducer", () => {
   });
 
   describe("VersePickerAccepted", () => {
-    it("lands cursor at selectedIndex and closes overlay (SCENARIO-13)", () => {
+    it("lands cursor at selectedIndex and closes overlay", () => {
       const passage = makePassage(21);
       const state = { ...makeLoaded(passage, 0, 0), versePicker: { selectedIndex: 15 } } as ReaderState;
       const next = dispatch(state, { type: "VersePickerAccepted" });
@@ -795,7 +795,7 @@ describe("readerReducer", () => {
   });
 
   describe("VersePickerCancelled", () => {
-    it("closes overlay, leaves cursorIndex at 0 (SCENARIO-14)", () => {
+    it("closes overlay, leaves cursorIndex at 0", () => {
       const passage = makePassage(21);
       const state = { ...makeLoaded(passage, 0, 0), versePicker: { selectedIndex: 10 } } as ReaderState;
       const next = dispatch(state, { type: "VersePickerCancelled" });
@@ -812,7 +812,7 @@ describe("readerReducer", () => {
   });
 
   describe("PickerBackedOut", () => {
-    it("returns from chapter to book phase, restores suggestBooks (SCENARIO-15)", () => {
+    it("returns from chapter to book phase, restores suggestBooks", () => {
       const state = makeAwaiting({
         phase: "chapter",
         query: "john ",
@@ -829,7 +829,7 @@ describe("readerReducer", () => {
       expect(next.suggestions.length).toBeGreaterThan(0);
     });
 
-    it("is a no-op when phase is book (SCENARIO-16)", () => {
+    it("is a no-op when phase is book", () => {
       const state = makeAwaiting({ phase: "book" });
       const next = dispatch(state, { type: "PickerBackedOut" });
       expect(next).toBe(state);

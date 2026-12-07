@@ -4,9 +4,8 @@ import type { PoolEntry } from "@/application/verse-pool";
 import { VERSE_POOL } from "@/application/verse-pool-data";
 import { makeBookId } from "@/domain/book-id";
 
-// === C1: dayOfYear + picker tests use a fixture pool (Option B) ===
-// Real-pool determinism tests and VERSE_POOL invariants land in C2
-// alongside the actual data file, keeping this commit self-contained.
+// === dayOfYear + picker tests use a fixture pool ===
+// The tests on the real VERSE_POOL are below.
 
 // Minimal stub pool — 365 distinct entries so modulo arithmetic is faithful.
 // Each entry is a unique (chapter, verse) pair so referential inequality tests work.
@@ -59,14 +58,14 @@ describe("pickVerseForDate — determinism (stub pool)", () => {
   });
 });
 
-// === C2: real VERSE_POOL invariants + determinism against real pool ===
+// === Real VERSE_POOL invariants + determinism against real pool ===
 
-describe("VERSE_POOL — invariants (I1, I2)", () => {
-  it("I1: pool contains exactly 365 entries", () => {
+describe("VERSE_POOL — invariants", () => {
+  it("pool contains exactly 365 entries", () => {
     expect(VERSE_POOL.length).toBe(365);
   });
 
-  it("I2: every entry's usfm is accepted by makeBookId", () => {
+  it("every entry's usfm is accepted by makeBookId", () => {
     for (const entry of VERSE_POOL) {
       const result = makeBookId(entry.usfm);
       if (!result.ok) {

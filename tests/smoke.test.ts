@@ -1,5 +1,5 @@
 // Why: end-to-end smoke test wires getPassage + render with a fixture-backed
-// stub so no real HTTP hits CI — REQ-13. The compiled-binary CI step (T-18)
+// stub so no real HTTP hits CI. The compiled-binary CI step
 // is the only place real HTTP runs.
 
 import { describe, it, expect } from "bun:test";
