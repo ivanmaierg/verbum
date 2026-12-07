@@ -2,8 +2,8 @@
 // sandbox is fixed here. The only inputs are the four fields of SandboxSpec,
 // which the session function builds itself.
 //
-// Not run in Part 1 (no Vercel account yet). The open points to verify on a
-// real sandbox are listed in docs/demo-security.md.
+// Not run on a real sandbox yet (no Vercel account). The requirements marked
+// "Part 2" in docs/demo-security.md need one.
 
 import {
   BRIDGE_PATH,
