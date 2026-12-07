@@ -120,6 +120,10 @@ Full details, principles, and the test the roadmap must pass: [docs/roadmap.md](
 4. **house-rules.md** — skim before writing TypeScript.
 5. **decisions/** — open when you ask "why was it built this way?".
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): the setup, the git hooks and what they check. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## License
 
 [MIT](LICENSE)

@@ -35,7 +35,9 @@
     "typecheck": "tsc --noEmit -p .",
     "build": "bun build --compile src/index.ts --outfile verbum",
     "dev": "bun run src/index.ts",
-    "generate:banner": "bun run scripts/generate-banner.ts"
+    "generate:banner": "bun run scripts/generate-banner.ts",
+    "hooks:install": "bash scripts/hooks/install.sh",
+    "test:hooks": "bun test ./scripts/hooks"
   },
   "dependencies": {
     "@effect/platform-bun": "4.2.0",

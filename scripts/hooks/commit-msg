@@ -1,0 +1,9 @@
+#!/bin/sh
+# verbum commit-msg hook: the commit message follows Conventional Commits.
+# Installed by `bun run hooks:install`; see CONTRIBUTING.md.
+if ! command -v bun > /dev/null 2>&1; then
+  echo "verbum hooks: commit-msg failed: bun is not on the PATH." >&2
+  echo "Fix: install Bun (https://bun.sh) or add it to the PATH of your git client." >&2
+  exit 1
+fi
+exec bun "$(dirname "$0")/check.ts" commit-msg "$1"

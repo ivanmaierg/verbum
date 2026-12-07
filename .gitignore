@@ -35,3 +35,7 @@ yarn-error.log*
 
 # Agent Teams Lite — local skill registry and ephemeral state
 .atl/
+
+# Local agent files and local feature documents: never committed
+.claude/settings.local.json
+/odd/
