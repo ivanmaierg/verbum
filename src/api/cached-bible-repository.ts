@@ -107,11 +107,10 @@ export const makeCachedBibleRepository = (inner: BibleRepositoryShape) =>
           Effect.flatMap((raw) => (raw === undefined ? Effect.succeed(undefined) : decodeCachedTranslations(raw))),
           Effect.orElseSucceed(() => undefined),
         );
-        if (hit !== undefined && hit.translations.length > 0) {
-          return hit.translations
-            .filter((t) => isTranslationId(t.id))
-            .map((t) => ({ ...t, id: makeTranslationId(t.id) }));
-        }
+        // Entries with an id of another shape are dropped. A list with no
+        // entry left is a miss: the list is fetched again.
+        const usable = hit === undefined ? [] : hit.translations.filter((t) => isTranslationId(t.id));
+        if (usable.length > 0) return usable.map((t) => ({ ...t, id: makeTranslationId(t.id) }));
         const fresh = yield* inner.getTranslations();
         if (fresh.length > 0) {
           yield* store.set(TRANSLATIONS_KEY, JSON.stringify({ translations: fresh })).pipe(Effect.ignore);

@@ -109,15 +109,46 @@ describe("the chapter cache never builds a key from a bad translation id", () =>
     getTranslations: () => Effect.succeed([]),
   };
 
-  it("a chapter with a bad translation id is not read from the store and not written to it", async () => {
-    const size = await Effect.runPromise(
+  // The number of entries in the store after one read of JHN 3 in `id`.
+  const storeSizeAfterRead = (id: string) =>
+    Effect.runPromise(
       Effect.gen(function* () {
         const repo = yield* makeCachedBibleRepository(inner);
-        yield* repo.getChapter(makeTranslationId("../evil"), jhn, 3);
+        yield* repo.getChapter(makeTranslationId(id), jhn, 3);
         return yield* (yield* KeyValueStore.KeyValueStore).size;
       }).pipe(Effect.provide(KeyValueStore.layerMemory)),
     );
-    expect(size).toBe(0);
+
+  it("a chapter with a bad translation id is not read from the store and not written to it", async () => {
+    expect(await storeSizeAfterRead("../evil")).toBe(0);
+    // The control: a chapter with a good id is still cached.
+    expect(await storeSizeAfterRead("BSB")).toBe(1);
+  });
+
+  it("a cached translation list with no usable id is a miss: the list is fetched again", async () => {
+    let calls = 0;
+    const counting: BibleRepositoryShape = {
+      ...inner,
+      getTranslations: () =>
+        Effect.sync(() => {
+          calls++;
+          return [];
+        }),
+    };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* KeyValueStore.KeyValueStore;
+        yield* store.set(
+          TRANSLATIONS_KEY,
+          JSON.stringify({
+            translations: [{ id: "../evil", name: "x", language: "eng", languageEnglishName: "English", textDirection: "ltr" }],
+          }),
+        );
+        const repo = yield* makeCachedBibleRepository(counting);
+        return yield* repo.getTranslations();
+      }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+    );
+    expect(calls).toBe(1);
   });
 
   it("a cached translation list drops the entries whose id is not a translation id", async () => {
@@ -159,5 +190,21 @@ describe("the preferences store ignores a bad translation id", () => {
     );
     expect(loaded.session).toBeUndefined();
     expect(loaded.favorites).toEqual(["KJV", "BSB"]);
+  });
+
+  it("the control: a saved session with a good translation id is still loaded", async () => {
+    const session = {
+      ref: { book: "JHN", chapter: 3, verses: { start: 16, end: 16 } },
+      translationId: "eng_kjv",
+      translationName: "King James Version",
+    };
+    writeFileSync(join(root, PREFERENCES_FILE), JSON.stringify({ version: 1, session }));
+    const loaded = await Effect.runPromise(
+      makeJsonPreferencesStore(root).pipe(
+        Effect.flatMap((store) => store.loadSession),
+        Effect.provide(BunServices.layer),
+      ),
+    );
+    expect(loaded).toEqual(session as typeof loaded);
   });
 });
