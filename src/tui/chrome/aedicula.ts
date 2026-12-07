@@ -4,7 +4,7 @@
 // they are tested without a terminal.
 
 import { displayWidth, fitWidth } from "@/tui/reader/display-width";
-import { pageWidthFor } from "@/tui/reader/reader-text";
+import { pageLayoutFor } from "@/tui/reader/reader-layout";
 
 // The blank columns at each side of the frame.
 export const MATTE = 3;
@@ -19,8 +19,9 @@ export interface AediculaBox {
   readonly width: number;
   readonly left: number;
   readonly top: number;
-  // The span of the page that the overlay's rows clear: the page's whole
-  // width, so no letter of a long verse shows beside the frame.
+  // The span of the page that the overlay's rows clear: the whole width of
+  // the page, or of both pages, so no letter of a long verse shows beside
+  // the frame.
   readonly rowLeft: number;
   readonly rowWidth: number;
   // The most rows the overlay may take, borders included.
@@ -29,11 +30,12 @@ export interface AediculaBox {
 
 // aediculaBox — where the overlay sits on a terminal of this size: centred,
 // 3 rows from the top (2 in a short terminal), and never taller than the
-// terminal less 2 rows above and below.
-export function aediculaBox(columns: number, rows: number): AediculaBox {
+// terminal less 2 rows above and below. The frame keeps its own maximum
+// width over a double page (`spread`: the switch of the double page).
+export function aediculaBox(columns: number, rows: number, spread = false): AediculaBox {
   const frameWidth = Math.max(20, Math.min(FRAME_MAX_WIDTH, columns - 2 * MATTE));
   const width = frameWidth + 2 * MATTE;
-  const pageWidth = pageWidthFor(columns);
+  const pageWidth = pageLayoutFor(columns, spread).width;
   return {
     rowLeft: Math.max(0, Math.floor((columns - pageWidth) / 2)),
     rowWidth: pageWidth,

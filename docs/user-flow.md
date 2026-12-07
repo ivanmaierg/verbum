@@ -31,7 +31,7 @@ The rest of this doc describes the target flow. Parts of it are not built yet. T
 | Welcome | `Enter` | Open what was typed (a reference opens the chapter; a book opens its chapter grid) |
 | Welcome | `/`, `Tab`, `↑`, `↓` | Open the palette, which keeps what was typed |
 | Reading | `↑` `↓` | Move the cursor one verse |
-| Reading | `[` `]` | Previous and next page (the verses that fit the terminal) |
+| Reading | `[` `]` | Previous and next page (the verses that fit the terminal). On a double page, both pages turn. |
 | Reading | `n` `p` | Next and previous chapter. At the ends of a book the chapter stays, and the HUD says `last chapter reached` or `first chapter reached`. |
 | Reading | `t` | Open the translation picker |
 | Reading | `r` | Turn the red letter option on or off |
@@ -57,7 +57,9 @@ The rest of this doc describes the target flow. Parts of it are not built yet. T
 - A chapter that cannot be loaded leaves the chapter on screen in place. The HUD says why.
 - A first reference that cannot be loaded shows the error page: what happened, and what to try.
 
-**Options** (environment): `VERBUM_THEME=fresco|incunable`, `VERBUM_GLYPHS=plain`, `VERBUM_NO_MOTION=1`, `NO_COLOR=1`.
+- A terminal of 156 columns or more shows a double page: two pages side by side, like an open book. `↑` `↓` cross from one page to the other.
+
+**Options** (environment): `VERBUM_THEME=fresco|incunable`, `VERBUM_GLYPHS=plain`, `VERBUM_NO_MOTION=1`, `VERBUM_SPREAD=off`, `NO_COLOR=1`.
 
 ## Modes of interaction
 

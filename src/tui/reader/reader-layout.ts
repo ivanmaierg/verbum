@@ -5,7 +5,7 @@
 
 import type { Verse } from "@/domain/passage";
 import { displayWidth } from "@/tui/reader/display-width";
-import { PREFIX_LEN, pageWidthFor, wordWrap } from "@/tui/reader/reader-text";
+import { PAGE_MAX_WIDTH, PREFIX_LEN, pageWidthFor, wordWrap } from "@/tui/reader/reader-text";
 
 export { HINT_SEPARATOR, displayWidth, fitHints, fitWidth } from "@/tui/reader/display-width";
 
@@ -68,11 +68,74 @@ export function bodyRowsFor(rows: number): number {
   return Math.max(1, rows - READING_CHROME_ROWS);
 }
 
-// paginateFor — the paging of a terminal of this size.
-export function paginateFor(columns: number, rows: number): Paginate {
-  const wrapWidth = wrapWidthFor(pageWidthFor(columns));
+// ─── The double page ──────────────────────────────────────────────────────────
+// A wide terminal shows two pages side by side, like an open book. A page
+// stays 76 columns: the line length of the text does not grow.
+
+// The blank columns between the two pages.
+export const SPREAD_GUTTER = 4;
+// The narrowest terminal that shows two pages: two pages and the gutter.
+export const SPREAD_MIN_COLUMNS = 2 * PAGE_MAX_WIDTH + SPREAD_GUTTER;
+
+export interface PageLayout {
+  // The pages on screen, side by side.
+  readonly pages: 1 | 2;
+  // The width of one page.
+  readonly pageWidth: number;
+  // The blank columns between the pages (0 with one page).
+  readonly gutter: number;
+  // The width of everything: the pages and the gutter. The frieze, the rules
+  // and the HUD have this width.
+  readonly width: number;
+}
+
+// spreadEnabledFor — the switch: VERBUM_SPREAD=off (or 0, or false) keeps a
+// single page at any width.
+export function spreadEnabledFor(env: Record<string, string | undefined>): boolean {
+  const value = (env["VERBUM_SPREAD"] ?? "").trim().toLowerCase();
+  return !(value === "off" || value === "0" || value === "false");
+}
+
+// pageLayoutFor — one page, or two when the terminal has 156 columns or more
+// and the switch (`spread`) is on.
+export function pageLayoutFor(columns: number, spread: boolean): PageLayout {
+  if (spread && columns >= SPREAD_MIN_COLUMNS) {
+    return { pages: 2, pageWidth: PAGE_MAX_WIDTH, gutter: SPREAD_GUTTER, width: SPREAD_MIN_COLUMNS };
+  }
+  const pageWidth = pageWidthFor(columns);
+  return { pages: 1, pageWidth, gutter: 0, width: pageWidth };
+}
+
+// A page: the index of its first verse and the index after its last one.
+export interface PageRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+// spreadPages — the pages on screen when the first one starts at `start`,
+// left to right. A page continues where the one before ends. At the end of a
+// chapter a page is short, or empty (start === end): the rest stays blank.
+export function spreadPages(verses: readonly Verse[], start: number, wrapWidth: number, bodyRows: number, pages: 1 | 2): PageRange[] {
+  const ranges: PageRange[] = [];
+  let from = start;
+  for (let i = 0; i < pages; i++) {
+    const end = pageEndFrom(verses, from, wrapWidth, bodyRows);
+    ranges.push({ start: from, end });
+    from = end;
+  }
+  return ranges;
+}
+
+// paginateFor — the paging of a terminal of this size: the index of the
+// first verse of everything that is on screen at once. With two pages that
+// is a spread, so its starts are every second page start. The reader then
+// moves through a spread as it moves through a page: ↑ ↓ cross from one
+// page to the other, and [ ] turn both.
+export function paginateFor(columns: number, rows: number, spread: boolean): Paginate {
+  const layout = pageLayoutFor(columns, spread);
+  const wrapWidth = wrapWidthFor(layout.pageWidth);
   const bodyRows = bodyRowsFor(rows);
-  return (verses) => pagesByHeight(verses, wrapWidth, bodyRows);
+  return (verses) => pagesByHeight(verses, wrapWidth, bodyRows).filter((_, i) => i % layout.pages === 0);
 }
 
 // pageStartFor — the start of the page that holds verse `index`.

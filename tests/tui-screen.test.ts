@@ -30,8 +30,8 @@ const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, Rem
 type Look = { readonly theme: ThemeName; readonly colors: ColorDepth; readonly glyphs?: "rich" | "plain" };
 const FRESCO: Look = { theme: "fresco", colors: "truecolor" };
 
-const mountAt = (width: number, height: number, look: Look = FRESCO) =>
-  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, glyphs: "rich", motion: false, redLetter: false, ...look }, { width, height });
+const mountAt = (width: number, height: number, look: Look = FRESCO, spread = true) =>
+  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, glyphs: "rich", motion: false, redLetter: false, spread, ...look }, { width, height });
 type Mounted = Effect.Success<ReturnType<typeof mountAt>>;
 
 const runAt = <A>(
@@ -39,10 +39,11 @@ const runAt = <A>(
   height: number,
   script: (app: Mounted) => Effect.Effect<A>,
   look: Look = FRESCO,
+  spread = true,
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const app = yield* mountAt(width, height, look);
+      const app = yield* mountAt(width, height, look, spread);
       return yield* script(app);
     }).pipe(Effect.scoped, Effect.provide(appLayer)),
   );
@@ -183,7 +184,7 @@ describe("welcome screen", () => {
         Effect.gen(function* () {
           const app = yield* OpenTuiTest.mount(
             App,
-            { columns: 96, rows: 32, resume: null, glyphs: "rich", motion, redLetter: false, ...FRESCO },
+            { columns: 96, rows: 32, resume: null, glyphs: "rich", motion, redLetter: false, spread: true, ...FRESCO },
             { width: 96, height: 32 },
           );
           const first = rainOf(yield* app.render);
@@ -534,7 +535,7 @@ describe("red letter option", () => {
       Effect.gen(function* () {
         const app = yield* OpenTuiTest.mount(
           App,
-          { columns: 96, rows: 32, resume: null, glyphs: "rich", motion: false, redLetter, ...look },
+          { columns: 96, rows: 32, resume: null, glyphs: "rich", motion: false, redLetter, spread: true, ...look },
           { width: 96, height: 32 },
         );
         yield* openJohn3(app);
@@ -822,4 +823,176 @@ describe("translation picker", () => {
       expect([...borderColumns]).toHaveLength(1);
     });
   }
+});
+
+// The double page: a terminal of 156 columns or more shows two pages of 76
+// columns with a blank gutter of 4, like an open book.
+describe("double page", () => {
+  // At 200 columns the spread (156) starts at column 22: the left page is
+  // columns 22-97, the gutter 98-101, the right page 102-177.
+  const LEFT = 22;
+  const RIGHT = LEFT + 76 + 4;
+  const ruleOf = (frame: string) => frame.split("\n")[0]!;
+  // The verse numbers of a page, top to bottom: the number is right-aligned
+  // in columns 6-8 of the page.
+  const numbersAt = (frame: string, pageLeft: number) =>
+    frame.split("\n").flatMap((row) => {
+      const m = /^ {4}[☞ ] ( {0,2}\d{1,3}) {2}\S/.exec(row.slice(pageLeft, pageLeft + 76));
+      return m === null ? [] : [Number(m[1])];
+    });
+  // The column of the manicule of the focused verse.
+  const manicule = (frame: string) => frame.split("\n").map((row) => row.indexOf("☞")).find((c) => c >= 0);
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+  it("at 200 columns: two pages, a blank gutter, one frieze and one HUD across both", async () => {
+    const frame = await runAt(200, 30, openJohn3);
+    const rows = usedRows(frame);
+    // The rules are as wide as both pages and the gutter, centred.
+    expect(ruleOf(frame).trim()).toBe("═".repeat(156));
+    expect(ruleOf(frame).indexOf("═")).toBe(LEFT);
+    expect(rows.filter((r) => r.includes("IOANNES"))).toHaveLength(1);
+    expect(rows.filter((r) => r.includes("JHN·03"))).toHaveLength(1);
+    expect(rows[rows.length - 1]).toContain("JHN·03·001");
+    expect(rows).toHaveLength(30);
+    // The text goes down the left page, then down the right page.
+    const left = numbersAt(frame, LEFT);
+    const right = numbersAt(frame, RIGHT);
+    expect(left[0]).toBe(1);
+    expect([...left, ...right]).toEqual(range(1, right[right.length - 1]!));
+    expect(right.length).toBeGreaterThan(0);
+    // The gutter is blank on every row of the body.
+    expect(rows.slice(3, -2).map((r) => r.slice(LEFT + 76, RIGHT).trim())).toEqual(rows.slice(3, -2).map(() => ""));
+    // A line of text is no longer than on a single page (60 columns).
+    for (const r of rows.slice(3, -2)) expect(r.slice(LEFT, LEFT + 76).trimEnd().length).toBeLessThanOrEqual(11 + 60);
+  });
+
+  it("↓ and ↑ cross from one page to the other; the focus mark is on the page of the verse", async () => {
+    const result = await runAt(200, 30, (app) =>
+      Effect.gen(function* () {
+        const first = yield* openJohn3(app);
+        const lastLeft = numbersAt(first, LEFT).length;
+        for (let i = 0; i < lastLeft; i++) yield* app.pressArrow("down");
+        const crossed = yield* app.render;
+        yield* app.pressArrow("up");
+        const back = yield* app.render;
+        return { first, lastLeft, crossed, back };
+      }),
+    );
+    expect(manicule(result.first)).toBe(LEFT + 4);
+    // The first verse of the right page has the focus; the spread is the same.
+    expect(manicule(result.crossed)).toBe(RIGHT + 4);
+    expect(usedRows(result.crossed).at(-1)).toContain(`JHN·03·${String(result.lastLeft + 1).padStart(3, "0")}`);
+    expect(numbersAt(result.crossed, LEFT)).toEqual(numbersAt(result.first, LEFT));
+    expect(manicule(result.back)).toBe(LEFT + 4);
+    expect(usedRows(result.back).at(-1)).toContain(`JHN·03·${String(result.lastLeft).padStart(3, "0")}`);
+  });
+
+  it("] and [ turn a whole spread", async () => {
+    const result = await runAt(200, 30, (app) =>
+      Effect.gen(function* () {
+        const first = yield* openJohn3(app);
+        yield* app.pressKey("]");
+        const next = yield* app.render;
+        yield* app.pressKey("[");
+        const back = yield* app.render;
+        return { first, next, back };
+      }),
+    );
+    const shown = [...numbersAt(result.first, LEFT), ...numbersAt(result.first, RIGHT)];
+    // The next spread starts after the last verse of the right page.
+    expect(numbersAt(result.next, LEFT)[0]).toBe(shown[shown.length - 1]! + 1);
+    expect(manicule(result.next)).toBe(LEFT + 4);
+    expect(numbersAt(result.back, LEFT)[0]).toBe(1);
+  });
+
+  it("at the end of the chapter the rest stays blank: the next chapter is not pulled into view", async () => {
+    const frame = await runAt(200, 30, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        for (let i = 0; i < 5; i++) yield* app.pressKey("]");
+        return yield* app.render;
+      }),
+    );
+    const shown = [...numbersAt(frame, LEFT), ...numbersAt(frame, RIGHT)];
+    // John 3 has 36 verses. The last spread ends there.
+    expect(shown).toEqual(range(shown[0]!, 36));
+    expect(usedRows(frame).filter((r) => r.includes("IOANNES · III"))).toHaveLength(1);
+    // The right page is blank here: the last verses fit the left page.
+    expect(numbersAt(frame, RIGHT)).toEqual([]);
+    expect(usedRows(frame).slice(3, -2).every((r) => r.slice(RIGHT).trim() === "")).toBe(true);
+  });
+
+  it("one column below the threshold is a single page", async () => {
+    const frame = await runAt(155, 30, openJohn3);
+    expect(ruleOf(frame).trim()).toBe("═".repeat(76));
+    const single = await runAt(100, 30, openJohn3);
+    expect(usedRows(frame).map((r) => r.trim())).toEqual(usedRows(single).map((r) => r.trim()));
+  });
+
+  it("at exactly 156 columns the spread fills the terminal", async () => {
+    const frame = await runAt(156, 30, openJohn3);
+    expect(ruleOf(frame)).toBe("═".repeat(156));
+    expect(numbersAt(frame, 80).length).toBeGreaterThan(0);
+  });
+
+  it("the switch keeps a single page at any width", async () => {
+    const frame = await runAt(200, 30, openJohn3, FRESCO, false);
+    expect(ruleOf(frame).trim()).toBe("═".repeat(76));
+    const single = await runAt(100, 30, openJohn3);
+    expect(usedRows(frame).map((r) => r.trim())).toEqual(usedRows(single).map((r) => r.trim()));
+  });
+
+  it("a resize across the threshold switches between one page and two, and keeps the focused verse on screen", async () => {
+    const result = await runAt(200, 30, (app) =>
+      Effect.gen(function* () {
+        const first = yield* openJohn3(app);
+        // Two verses into the right page.
+        const target = numbersAt(first, LEFT).length + 2;
+        for (let i = 1; i < target; i++) yield* app.pressArrow("down");
+        const code = `JHN·03·${String(target).padStart(3, "0")}`;
+        const wide = yield* frameWith(app, code);
+        yield* app.resize(155, 30);
+        const narrow = yield* frameWith(app, "═".repeat(76) + " ");
+        yield* app.resize(156, 30);
+        const again = yield* frameWith(app, "═".repeat(156));
+        return { target, code, wide, narrow, again };
+      }),
+    );
+    const focusedVerse = (frame: string) => {
+      const row = frame.split("\n").find((r) => r.includes("☞"))!;
+      return Number(/☞ +(\d+)/.exec(row)![1]);
+    };
+    expect(manicule(result.wide)).toBe(RIGHT + 4);
+    // One page: the page is the one that holds the verse.
+    expect(ruleOf(result.narrow).trim()).toBe("═".repeat(76));
+    expect(focusedVerse(result.narrow)).toBe(result.target);
+    expect(usedRows(result.narrow).at(-1)).toContain(result.code);
+    // Two pages again: the verse is on the right page of the first spread.
+    expect(focusedVerse(result.again)).toBe(result.target);
+    expect(manicule(result.again)).toBe(80 + 4);
+    expect(usedRows(result.again).at(-1)).toContain(result.code);
+  });
+
+  it("an overlay stays centred with its own width, and clears its rows across both pages", async () => {
+    const frame = await runAt(200, 30, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        return yield* frameWith(app, "INDEX");
+      }),
+    );
+    const framed = frame.split("\n").filter((r) => r.includes("║") || r.includes("╔") || r.includes("╚"));
+    expect(framed.length).toBeGreaterThan(3);
+    for (const r of framed) {
+      expect(r.trim().length).toBe(58);
+      expect(r.length - r.trimStart().length).toBe((200 - 58) / 2);
+    }
+    // The chrome behind is still the spread.
+    expect(ruleOf(frame).trim()).toBe("═".repeat(156));
+  });
+
+  it("the welcome screen stays a single page", async () => {
+    const wide = await runAt(200, 30, (app) => frameWith(app, "VERBVM"));
+    for (const r of usedRows(wide)) expect(r.trim().length).toBeLessThanOrEqual(76);
+  });
 });

@@ -125,11 +125,23 @@ The words of Jesus in the rubric color are an option, **off by default**. `r` tu
 - **Trade-off:** two palettes to keep within contrast. A terminal that does not report its mode gets Fresco, which is wrong for a light terminal until the user sets `VERBUM_THEME`.
 - **Trade-off:** the theme is chosen once at start. It does not follow a change of the terminal's mode while verbum runs.
 - **Trade-off:** inside tmux and GNU screen, verbum sets `OPENTUI_FORCE_WCWIDTH`. OpenTUI counted grapheme clusters there, which dropped characters from Devanagari names.
+### The double page
+
+A terminal of 156 columns or more shows two pages side by side, like an open book: two pages of 76 columns and a blank gutter of 4.
+
+- The page does not grow. A line of text is as long as on a single page, because a long line is hard to read. The extra columns show more text, not wider text.
+- The text goes down the left page, then down the right page. `↑` `↓` cross from one page to the other, and `[` `]` turn both.
+- The Shell stays one: one frieze and one HUD across both pages. The gutter is blank. Nothing decorates it.
+- The pages that a chapter does not fill stay blank. The next chapter is not pulled into view.
+- Overlays keep their own width, centred. The welcome screen stays a single page.
+- Below 156 columns nothing changes. `VERBUM_SPREAD=off` keeps a single page at any width.
+
 - **The CLI is not part of this decision.** One-shot output (`verbum john 3:16`) and `--help` keep their own styling.
 
 ### Verified, and not verified
 
 - Verified in tmux 3.6a at 60x20, 76x22, 80x24 and 96x32, in both themes, with `NO_COLOR`, and with a 16-color `TERM`. The captures of each phase are in [docs/design/captures/](../design/captures/).
+- The double page was verified in tmux 3.6a at 200x50, 156x40, 155x40 and 80x24, in both themes, and with a live resize across the threshold.
 - The glyphs `☞ ☜ ★ ✦ ⇥ ⚠ ◆ ◇ ○` are 1 column wide in tmux 3.6a.
 - Theme detection was tested through tmux's answer to the background query (a light pane chose Incunable, a dark pane chose Fresco).
 - **Not verified:** iTerm2, Ghostty, kitty, WezTerm, Terminal.app, Windows Terminal, GNU screen, and a CJK locale (where Greek capitals and the dingbats can be 2 columns wide).

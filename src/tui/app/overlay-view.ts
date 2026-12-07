@@ -167,7 +167,7 @@ const paletteItemRow = (h: H, look: Look, box: AediculaBox, item: PaletteItem, s
 
 export const paletteOverlay = (h: H, look: Look, size: ScreenSize, state: Extract<ReaderState, { kind: "awaiting" }>) => {
   const t = look.theme;
-  const box = aediculaBox(size.columns, size.rows);
+  const box = aediculaBox(size.columns, size.rows, size.spread);
   const prompt = inputRow(
     h,
     look,
@@ -250,7 +250,7 @@ export const versePickerOverlay = (
   selectedIndex: number,
 ) => {
   const t = look.theme;
-  const box = aediculaBox(size.columns, size.rows);
+  const box = aediculaBox(size.columns, size.rows, size.spread);
   const title = `  Pick a verse — ${displayNameFor(state.ref.book)} ${state.ref.chapter}`;
   return aedicula(
     h,
@@ -286,7 +286,7 @@ export const translationsOverlay = (
   currentId: string,
 ) => {
   const t = look.theme;
-  const box = aediculaBox(size.columns, size.rows);
+  const box = aediculaBox(size.columns, size.rows, size.spread);
   const footer = footerSegments(t, [
     [look.glyphs.tab, "favorite"],
     ["↵", "switch"],
@@ -364,7 +364,7 @@ export function keysCapacity(columns: number, rows: number): number {
 // scroll it, and the footer says which rows are on screen.
 export const keysOverlay = (h: H, look: Look, size: ScreenSize, scroll: number) => {
   const t = look.theme;
-  const box = aediculaBox(size.columns, size.rows);
+  const box = aediculaBox(size.columns, size.rows, size.spread);
   const rows = keysViewRows();
   const capacity = keysCapacity(size.columns, size.rows);
   const first = Math.min(Math.max(0, scroll), maxKeysScroll(capacity));

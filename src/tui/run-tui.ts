@@ -11,6 +11,7 @@ import { createCliRenderer } from "@opentui/core";
 import { OpenTuiHost } from "@effect/ui-opentui";
 import { colorDepthFor, themeNameFor } from "@/tui/theme/theme";
 import { glyphModeFor } from "@/tui/chrome/chrome";
+import { spreadEnabledFor } from "@/tui/reader/reader-layout";
 import { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
 import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
@@ -129,6 +130,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
         glyphs: glyphModeFor(process.env),
         motion: motionFor(process.env, process.stdout.isTTY),
         redLetter,
+        spread: spreadEnabledFor(process.env),
       },
       renderer.root,
     ).pipe(Effect.provide(OpenTuiHost.layerFromRenderer(renderer)));
