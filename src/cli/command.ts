@@ -27,7 +27,7 @@ const format = Flag.ChoiceWithValue("format", [
 
 const reference = Argument.String("reference").pipe(
   Argument.variadic(),
-  Argument.withDescription('A Bible reference, for example "john 3:16" or "john 3".'),
+  Argument.withDescription('A Bible reference, for example "john 3:16", "john 3" or "1 john 4:8".'),
 );
 
 const fromResult = <A, E>(result: Result<A, E>): Effect.Effect<A, E> =>

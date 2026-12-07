@@ -12,8 +12,9 @@ import { captureOutput } from "@/testing/capture-output";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 import pkg from "../package.json" with { type: "json" };
 
+// John 3 and 1 John 3 exist (the same fixture text); other chapters 404.
 const fetch = stubFetch((url) =>
-  url.endsWith("/BSB/JHN/3.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404),
+  url.endsWith("/BSB/JHN/3.json") || url.endsWith("/BSB/1JN/3.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404),
 );
 const layer = verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)));
 const verbum = (...argv: string[]) => captureOutput(() => run(argv, layer));
@@ -45,6 +46,31 @@ describe("verbum <reference>", () => {
     const { result, stdout } = await verbum("--format", "markdown", "john", "3:16");
     expect(result).toBe(0);
     expect(stdout).toBe(`> ${JOHN_3_16}\n>\n> — John 3:16 (BSB)\n`);
+  });
+
+  // A numbered book written with a space ("1 john 3:16") failed with
+  // unknown book "1" and exit 2.
+  it("a numbered book written with a space prints the verse and exits 0", async () => {
+    const separate = await verbum("1", "john", "3:16", "--format", "json");
+    expect(separate.result).toBe(0);
+    expect(JSON.parse(separate.stdout)).toMatchObject({ reference: "1 John 3:16", book: "1JN", chapter: 3 });
+    const quoted = await verbum("1 John 3:16", "--format", "json");
+    expect(quoted.result).toBe(0);
+    expect(JSON.parse(quoted.stdout)).toMatchObject({ reference: "1 John 3:16", book: "1JN" });
+  });
+
+  it("the joined form still works and gives the same output", async () => {
+    const joined = await verbum("1john", "3:16", "--format", "json");
+    const spaced = await verbum("1", "john", "3:16", "--format", "json");
+    expect(joined.result).toBe(0);
+    expect(spaced.stdout).toBe(joined.stdout);
+  });
+
+  it("a numeral with an unknown book → exit 2, and the message names what was typed", async () => {
+    const { result, stdout, stderr } = await verbum("1", "xyzzy", "3");
+    expect(result).toBe(2);
+    expect(stderr).toContain('unknown book "1 xyzzy"');
+    expect(stdout).toBe("");
   });
 
   it("unknown book → exit 2, message on stderr, nothing on stdout", async () => {
@@ -94,6 +120,8 @@ describe("verbum <reference>", () => {
     expect(result).toBe(0);
     expect(stdout).toContain("vod");
     expect(stdout).toContain("--format");
+    // The help names the accepted forms, a numbered book included.
+    expect(stdout).toContain('"1 john 4:8"');
   });
 });
 
