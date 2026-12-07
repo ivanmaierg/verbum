@@ -30,8 +30,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   SettledChapterFetch: { translationId: Schema.String, action: ReaderActionSchema },
   // The loading spinner advanced one frame.
   TickedSpinner: {},
-  // The terminal window changed width.
-  ResizedTerminal: { columns: Schema.Number },
+  // The terminal window changed size.
+  ResizedTerminal: { columns: Schema.Number, rows: Schema.Number },
   RequestedQuit: {},
 });
 

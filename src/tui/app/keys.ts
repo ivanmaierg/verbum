@@ -10,6 +10,8 @@ export type Screen = "welcome" | "reader";
 const reader = (action: ReaderAction) => AppMessage.DispatchedReaderAction({ action });
 
 const PALETTE_BOOK_KEYS: Record<string, ReaderAction> = {
+  // Escape closes the palette and returns to the view behind it.
+  escape: { type: "PaletteDismissed" },
   down: { type: "SuggestionMovedDown" },
   up: { type: "SuggestionMovedUp" },
   tab: { type: "SuggestionAccepted" },

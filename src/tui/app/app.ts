@@ -6,8 +6,8 @@
 import { Duration, Schema, Stream } from "effect";
 import { Subscription } from "effect/ui";
 import { OpenTui, OpenTuiCommand, OpenTuiSubscription } from "@effect/ui-opentui";
-import { initialReaderState, readerReducer, type ReaderAction, type ReaderState } from "@/tui/reader/reader-reducer";
-import { boxWidthFor } from "@/tui/reader/reader-text";
+import { initialReaderState, readerReducer, repaginated, type ReaderAction, type ReaderState } from "@/tui/reader/reader-reducer";
+import { paginateFor } from "@/tui/reader/reader-layout";
 import { AppMessage, DimmedPageSchema, ReaderStateSchema } from "@/tui/app/messages";
 import { Session } from "@/core/protocol";
 import {
@@ -75,7 +75,7 @@ const commandsFor = (prev: ReaderState, next: ReaderState) => {
 export const App = OpenTui.component({
   name: "VerbumApp",
   // resume: the saved session, if any — the app then skips the welcome screen.
-  props: Schema.Struct({ columns: Schema.Number, resume: Schema.NullOr(Session) }),
+  props: Schema.Struct({ columns: Schema.Number, rows: Schema.Number, resume: Schema.NullOr(Session) }),
   model: Schema.Struct({
     screen: Schema.Literals(["welcome", "reader"]),
     reader: ReaderStateSchema,
@@ -84,7 +84,9 @@ export const App = OpenTui.component({
     // The previous page, shown dimmed while the next chapter loads.
     dimmed: Schema.NullOr(DimmedPageSchema),
     spinnerFrame: Schema.Number,
+    // The terminal size: the views fit it, and the chapter pages follow it.
     columns: Schema.Number,
+    rows: Schema.Number,
   }),
   message: AppMessage,
 }).make({
@@ -98,6 +100,7 @@ export const App = OpenTui.component({
         dimmed: null,
         spinnerFrame: 0,
         columns: $.props.columns,
+        rows: $.props.rows,
       });
     }
     const reader = resumeState(resume);
@@ -108,13 +111,15 @@ export const App = OpenTui.component({
       dimmed: null,
       spinnerFrame: 0,
       columns: $.props.columns,
+      rows: $.props.rows,
     }).run(FetchChapter.make({ ref: resume.ref, translationId: resume.translationId }));
   },
   update: {
     PressedKeyOnWelcome: ($) => $.evolve({ screen: "reader" as const }),
     DispatchedReaderAction: ($, { action }) => {
       const prev = $.model.reader;
-      const next = withCurrentTranslation(prev, readerReducer(prev, action), $.model.translation);
+      const paginate = paginateFor($.model.columns, $.model.rows);
+      const next = withCurrentTranslation(prev, readerReducer(prev, action, paginate), $.model.translation);
       return $.evolve({
         reader: next,
         translation: translationAfter(next, $.model.translation),
@@ -125,7 +130,7 @@ export const App = OpenTui.component({
     SettledChapterFetch: ($, { action, translationId }) => {
       const prev = $.model.reader;
       if (isStaleResult(prev, action, translationId)) return $.model;
-      const next = readerReducer(prev, action);
+      const next = readerReducer(prev, action, paginateFor($.model.columns, $.model.rows));
       return $.evolve({
         reader: next,
         translation: translationAfter(next, $.model.translation),
@@ -133,7 +138,9 @@ export const App = OpenTui.component({
       }).run(...commandsFor(prev, next));
     },
     TickedSpinner: ($) => $.evolve({ spinnerFrame: (n) => n + 1 }),
-    ResizedTerminal: ($, { columns }) => $.evolve({ columns }),
+    // A new size changes the pages: the page start follows the cursor.
+    ResizedTerminal: ($, { columns, rows }) =>
+      $.evolve({ columns, rows, reader: repaginated($.model.reader, paginateFor(columns, rows)) }),
     RequestedQuit: ($) => $.run(OpenTuiCommand.quit()),
   },
   subscriptions: ({ model }) => [
@@ -148,10 +155,10 @@ export const App = OpenTui.component({
         "spinner",
         Stream.tick(Duration.millis(80)).pipe(Stream.map(() => AppMessage.TickedSpinner())),
       ),
-    OpenTuiSubscription.onResize(({ width }) => AppMessage.ResizedTerminal({ columns: width })),
+    OpenTuiSubscription.onResize(({ width, height }) => AppMessage.ResizedTerminal({ columns: width, rows: height })),
   ],
   view: (h, model) =>
     model.screen === "welcome"
-      ? welcomeView(h)
-      : readerView(h, model.reader, model.spinnerFrame, boxWidthFor(model.columns), model.dimmed),
+      ? welcomeView(h, { columns: model.columns, rows: model.rows })
+      : readerView(h, model.reader, model.spinnerFrame, { columns: model.columns, rows: model.rows }, model.dimmed),
 });
