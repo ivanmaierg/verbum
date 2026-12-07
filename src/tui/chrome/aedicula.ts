@@ -4,6 +4,7 @@
 // they are tested without a terminal.
 
 import { displayWidth, fitWidth } from "@/tui/reader/display-width";
+import { pageWidthFor } from "@/tui/reader/reader-text";
 
 // The blank columns at each side of the frame.
 export const MATTE = 3;
@@ -18,6 +19,10 @@ export interface AediculaBox {
   readonly width: number;
   readonly left: number;
   readonly top: number;
+  // The span of the page that the overlay's rows clear: the page's whole
+  // width, so no letter of a long verse shows beside the frame.
+  readonly rowLeft: number;
+  readonly rowWidth: number;
   // The most rows the overlay may take, borders included.
   readonly maxHeight: number;
 }
@@ -28,7 +33,10 @@ export interface AediculaBox {
 export function aediculaBox(columns: number, rows: number): AediculaBox {
   const frameWidth = Math.max(20, Math.min(FRAME_MAX_WIDTH, columns - 2 * MATTE));
   const width = frameWidth + 2 * MATTE;
+  const pageWidth = pageWidthFor(columns);
   return {
+    rowLeft: Math.max(0, Math.floor((columns - pageWidth) / 2)),
+    rowWidth: pageWidth,
     frameWidth,
     inner: frameWidth - 2,
     width,

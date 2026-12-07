@@ -86,7 +86,8 @@ const footerSegments = (t: Theme, keys: ReadonlyArray<readonly [key: string, wor
 ];
 
 // aedicula — the frame around `body` rows, with its title and its footer,
-// and the opaque backdrop that hides the page behind the frame and its matte.
+// and the opaque backdrop that hides the page behind it: the page's whole
+// width on the overlay's rows, so nothing shows beside the frame.
 const aedicula = (
   h: H,
   look: Look,
@@ -112,8 +113,8 @@ const aedicula = (
   ];
   return [
     h.text
-      .style({ ...opaque, position: "absolute", top: box.top, left: box.left, width: box.width, height: rows.length, zIndex: 9 })
-      .children(Array.from({ length: rows.length }, () => " ".repeat(box.width)).join("\n")),
+      .style({ ...opaque, position: "absolute", top: box.top, left: box.rowLeft, width: box.rowWidth, height: rows.length, zIndex: 9 })
+      .children(Array.from({ length: rows.length }, () => " ".repeat(box.rowWidth)).join("\n")),
     h.box
       .style({ position: "absolute", top: box.top, left: box.left, width: box.width, flexDirection: "column", zIndex: 10 })
       .children(...rows),

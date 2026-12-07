@@ -312,6 +312,26 @@ describe("palette (INDEX)", () => {
     expect(frame).toContain("IOANNES · III");
   });
 
+  // Seen in the captures: one letter of a long verse showed beside the frame.
+  it("the overlay's rows hide the page from edge to edge: nothing shows beside the frame", async () => {
+    const frame = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        yield* app.typeText("john 3");
+        return yield* frameWith(app, "References");
+      }),
+    );
+    const framed = frame.split("\n").filter((row) => /[╔║╚]/.test(row));
+    expect(framed.length).toBeGreaterThan(8);
+    for (const row of framed) {
+      const start = row.search(/[╔║╚]/);
+      const end = Math.max(row.lastIndexOf("╗"), row.lastIndexOf("║"), row.lastIndexOf("╝"));
+      expect((row.slice(0, start) + row.slice(end + 1)).trim()).toBe("");
+    }
+  });
+
   it("the page behind an overlay is dimmed: no signal color outside the overlay", async () => {
     const spans = await runAt(96, 32, (app) =>
       Effect.gen(function* () {

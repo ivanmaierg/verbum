@@ -28,6 +28,13 @@ describe("aediculaBox", () => {
     expect(box).toMatchObject({ frameWidth: 54, inner: 52, width: 60, left: 0, top: 2 });
   });
 
+  // Seen in the captures: a long verse showed one letter beside the frame.
+  it("clears the page's whole width on its rows, not only the matte", () => {
+    expect(aediculaBox(76, 22)).toMatchObject({ rowLeft: 0, rowWidth: 76 });
+    expect(aediculaBox(120, 40)).toMatchObject({ rowLeft: 22, rowWidth: 76 });
+    expect(aediculaBox(60, 20)).toMatchObject({ rowLeft: 0, rowWidth: 60 });
+  });
+
   it("leaves 2 rows above and below", () => {
     expect(aediculaBox(60, 20).maxHeight).toBe(16);
     expect(aediculaBox(96, 32).maxHeight).toBe(28);
