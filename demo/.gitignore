@@ -1,0 +1,7 @@
+node_modules/
+.next/
+next-env.d.ts
+.vercel/
+.env*
+# Written by the build (scripts/build.mjs)
+csp-hashes.json

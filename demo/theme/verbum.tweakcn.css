@@ -1,0 +1,68 @@
+/* verbum demo theme for tweakcn (https://tweakcn.com): Import > paste this file.
+
+   Written by scripts/write-theme.ts from lib/tokens.ts.
+
+   background and foreground are placeholders (Chrome's Canvas and CanvasText):
+
+   the site uses the visitor's system colors for them. See DESIGN.md. */
+
+:root {
+  --background: #ffffff;
+  --foreground: #000000;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: #7d5a0c;
+  --primary-foreground: #ffffff;
+  --secondary: #ffffff;
+  --secondary-foreground: #000000;
+  --muted: #ffffff;
+  --muted-foreground: #6f634a;
+  --accent: #00665f;
+  --accent-foreground: #ffffff;
+  --destructive: #a8321e;
+  --border: #857052;
+  --input: #857052;
+  --ring: #00665f;
+  --chart-1: #7d5a0c;
+  --chart-2: #2a4b9b;
+  --chart-3: #00665f;
+  --chart-4: #a8321e;
+  --chart-5: #8f5100;
+  --font-sans: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --font-serif: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --radius: 0rem;
+}
+
+.dark {
+  --background: #121212;
+  --foreground: #ffffff;
+  --card: #121212;
+  --card-foreground: #ffffff;
+  --popover: #121212;
+  --popover-foreground: #ffffff;
+  --primary: #d9b24c;
+  --primary-foreground: #121212;
+  --secondary: #121212;
+  --secondary-foreground: #ffffff;
+  --muted: #121212;
+  --muted-foreground: #978c7a;
+  --accent: #5fe8d2;
+  --accent-foreground: #121212;
+  --destructive: #e59a80;
+  --border: #a08e72;
+  --input: #a08e72;
+  --ring: #5fe8d2;
+  --chart-1: #d9b24c;
+  --chart-2: #8eaaf5;
+  --chart-3: #5fe8d2;
+  --chart-4: #e59a80;
+  --chart-5: #f2a93b;
+  --font-sans: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --font-serif: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --radius: 0rem;
+}
+

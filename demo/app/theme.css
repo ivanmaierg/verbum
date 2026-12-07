@@ -1,0 +1,52 @@
+/* Written by scripts/write-theme.ts from lib/tokens.ts. Do not edit. */
+
+:root {
+  color-scheme: light dark;
+  --stone: #857052;
+  --dim: #6f634a;
+  --gold: #7d5a0c;
+  --lapis: #2a4b9b;
+  --rubric: #a8321e;
+  --signal: #00665f;
+  --amber: #8f5100;
+  --background: Canvas;
+  --foreground: CanvasText;
+  --card: Canvas;
+  --card-foreground: CanvasText;
+  --popover: Canvas;
+  --popover-foreground: CanvasText;
+  --primary: var(--gold);
+  --primary-foreground: Canvas;
+  --secondary: Canvas;
+  --secondary-foreground: CanvasText;
+  --muted: Canvas;
+  --muted-foreground: var(--dim);
+  --accent: var(--signal);
+  --accent-foreground: Canvas;
+  --destructive: var(--rubric);
+  --border: var(--stone);
+  --input: var(--stone);
+  --ring: var(--signal);
+  --chart-1: var(--gold);
+  --chart-2: var(--lapis);
+  --chart-3: var(--signal);
+  --chart-4: var(--rubric);
+  --chart-5: var(--amber);
+  --font-sans: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --font-serif: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --radius: 0rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --stone: #a08e72;
+    --dim: #978c7a;
+    --gold: #d9b24c;
+    --lapis: #8eaaf5;
+    --rubric: #e59a80;
+    --signal: #5fe8d2;
+    --amber: #f2a93b;
+  }
+}
+

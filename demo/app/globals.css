@@ -1,0 +1,312 @@
+@import "tailwindcss";
+@import "./theme.css";
+@import "@xterm/xterm/css/xterm.css";
+
+/* The shadcn tokens as Tailwind colors. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-stone: var(--stone);
+  --color-dim: var(--dim);
+  --color-gold: var(--gold);
+  --color-lapis: var(--lapis);
+  --color-rubric: var(--rubric);
+  --color-signal: var(--signal);
+  --color-amber: var(--amber);
+  --font-sans: var(--font-mono);
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+}
+
+/* The page is a terminal screen: one monospace font, a grid of characters,
+   the visitor's own surface and text colors. */
+:root {
+  /* One row of the grid. */
+  --row: 1.3em;
+}
+
+html,
+body {
+  margin: 0;
+  background: Canvas;
+  color: CanvasText;
+  font-family: var(--font-mono);
+}
+
+body {
+  container-type: inline-size;
+}
+
+/* The screen: at most 100 columns. Under 66 columns of room the characters
+   get smaller, down to a floor, as a terminal with a smaller font. */
+.screen {
+  box-sizing: content-box;
+  width: min(100ch, 100cqw - 2ch);
+  margin: 0 auto;
+  padding: var(--row) 1ch;
+  font-size: clamp(6.5px, calc(100cqw / 41), 14px);
+  line-height: var(--row);
+}
+
+.line {
+  min-height: var(--row);
+  white-space: pre-wrap;
+}
+
+/* A rule: a row of box-drawing characters, cut at the width of the screen. */
+.rule,
+.fill {
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--stone);
+  user-select: none;
+}
+
+.fill {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* The frieze: the name, the title in spaced capitals, the version. */
+.frieze {
+  display: flex;
+  justify-content: space-between;
+  gap: 2ch;
+  padding: 0 1ch;
+  white-space: nowrap;
+}
+
+/* The second and third cells of a row give way first, as in the TUI. */
+.frieze > :nth-child(2) {
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.st {
+  color: var(--stone);
+}
+
+.dm {
+  color: var(--dim);
+}
+
+.au {
+  color: var(--gold);
+}
+
+.la {
+  color: var(--lapis);
+}
+
+.gh {
+  color: var(--signal);
+}
+
+.ru {
+  color: var(--rubric);
+}
+
+/* A glyph the system font may not have at one column: it gets one cell. */
+.g {
+  display: inline-block;
+  width: 1ch;
+  text-align: center;
+  font-style: normal;
+}
+
+/* An action is a row. The active row is inverted in the signal color, as
+   the top result of verbum's palette. */
+.row {
+  display: block;
+  width: fit-content;
+  min-width: 32ch;
+  max-width: 100%;
+  margin: 0 0 0 3ch;
+  padding: 0 1ch;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: var(--row);
+  text-align: left;
+  text-decoration: none;
+  white-space: pre;
+  cursor: pointer;
+}
+
+.row[data-active="true"],
+.row:hover,
+.row:focus-visible {
+  background: var(--signal);
+  color: Canvas;
+  outline: none;
+}
+
+/* The focus is never color alone: the focused row is also underlined. */
+.row:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.row:disabled {
+  color: var(--dim);
+  background: transparent;
+  cursor: default;
+}
+
+/* An aedicula: a double-line frame with a Latin title, as the TUI's overlays. */
+.aed {
+  margin: 0 3ch;
+}
+
+.aed-edge {
+  display: flex;
+  color: var(--stone);
+  white-space: pre;
+  user-select: none;
+}
+
+.aed-body {
+  position: relative;
+  padding: 0 2ch;
+}
+
+/* The two sides: a column of the line character, as tall as the content. */
+.aed-side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1ch;
+  overflow: hidden;
+  white-space: pre;
+  color: var(--stone);
+  user-select: none;
+}
+
+.aed-side:first-child {
+  left: 0;
+}
+
+.aed-side:last-child {
+  right: 0;
+}
+
+.aed-content {
+  min-width: 0;
+}
+
+/* The terminal reads the visitor's surface, text and signal colors from
+   this element (components/terminal.tsx). */
+.surface-probe {
+  position: absolute;
+  visibility: hidden;
+  background-color: Canvas;
+  color: CanvasText;
+  outline: 0 solid var(--signal);
+}
+
+/* The live terminal: the same surface as the page. */
+.term {
+  height: calc(var(--row) * 28);
+  overflow: hidden;
+}
+
+.term .xterm {
+  height: 100%;
+}
+
+.term .xterm .xterm-viewport {
+  background-color: transparent;
+}
+
+.term .xterm .scrollbar {
+  display: none;
+}
+
+/* The HUD: the last line. The state on the left, the keys on the right. */
+.hud {
+  display: flex;
+  justify-content: space-between;
+  gap: 2ch;
+  padding: 0 1ch;
+  white-space: pre;
+}
+
+.hud > :first-child {
+  overflow: hidden;
+  text-overflow: clip;
+  min-width: 0;
+}
+
+/* Narrow screens drop the key hints first, then the frieze title. */
+@container (max-width: 520px) {
+  .hud-keys,
+  .frieze > :nth-child(2) {
+    display: none;
+  }
+
+  .aed,
+  .row {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+a {
+  color: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* More contrast: rules and dimmed text take the text color. */
+@media (prefers-contrast: more) {
+  :root {
+    --stone: CanvasText;
+    --dim: CanvasText;
+  }
+}
+
+/* A forced palette wins: the system's own highlight marks the active row. */
+@media (forced-colors: active) {
+  .row[data-active="true"],
+  .row:hover,
+  .row:focus-visible {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}
+
+/* Nothing on the page moves by itself. A visitor who asks for less motion
+   also gets a terminal cursor that does not blink (components/terminal.tsx). */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
