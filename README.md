@@ -22,7 +22,7 @@ verbum 1 john 4:8                 # a numbered book, with or without the space (
 verbum john 3:16 --format json    # text (default), json or markdown
 verbum vod                        # verse of the day (also takes --format)
 verbum sync BSB                   # download a whole translation for offline reading
-verbum cache clear                # delete the cached chapters
+verbum cache clear                # delete the cached chapters (only the files verbum wrote)
 verbum --help                     # usage; --version, --completions zsh, …
 ```
 
