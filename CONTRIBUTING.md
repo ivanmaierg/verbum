@@ -24,7 +24,7 @@ The install command does two things, for this clone only:
 
 Running it again is safe. To remove the hooks, run `git config --unset core.hooksPath`. If the clone already has hooks of another tool, the command stops and says so; `bash scripts/hooks/install.sh --force` replaces them. Without network access, pass a release archive you already have: `bash scripts/hooks/install.sh --archive <file>` (it is checked against the same checksum).
 
-The hooks run on macOS and Linux (arm64 and x86_64). They never ask a question, so a coding agent can run them. When a hook fails, it prints what failed and how to fix it.
+The hooks run on macOS and Linux (arm64 and x86_64), with git 2.36 or later. They never ask a question, so a coding agent can run them. When a hook fails, it prints what failed and how to fix it.
 
 ## What the hooks check
 
@@ -32,7 +32,7 @@ The hooks run on macOS and Linux (arm64 and x86_64). They never ask a question, 
 |---|---|---|
 | `pre-commit` | The staged changes: private data, file names that must not be committed, and a secret scan (gitleaks). | about 2 seconds |
 | `commit-msg` | The message follows [Conventional Commits](https://www.conventionalcommits.org/), and has no private data. | under a second |
-| `pre-push` | Only branches and tags are pushed. For every pushed commit: private data, the commit message, and a secret scan. Then `bun run typecheck` and `bun run test`; the demo's typecheck and tests when `demo/` changed; the hook tests when `scripts/hooks/` changed. | about 30 seconds |
+| `pre-push` | Only branches and tags are pushed. For every pushed commit, merge commits included: private data, the commit message, and a secret scan. Then `bun run typecheck` and `bun run test` on the checked-out files (so check out the branch you push, with no local edits); the demo's typecheck and tests when `demo/` changed; the hook tests when `scripts/hooks/` changed. | about 30 seconds |
 
 CI runs the same checks in the job **Hooks**, because a hook can be skipped. Do not skip a hook (`--no-verify`): CI fails the same way, and a secret that reached a pushed commit stays in history.
 
@@ -40,7 +40,7 @@ CI runs the same checks in the job **Hooks**, because a hook can be skipped. Do 
 
 A line that you add is refused when it contains:
 
-- an absolute path of a home folder (`/Users/<name>/…`, `/home/<name>/…`, `C:\Users\<name>\…`). Use a relative path, `~` or `$HOME`. The demo user, the CI runner and the shared macOS folder are allowed.
+- an absolute path of a home folder (`/Users/<name>/…`, `/home/<name>/…`, `C:\Users\<name>\…`). Use a relative path, `~` or `$HOME`. The demo user, the CI runner and the shared macOS folder are allowed; these accepted cases, each with its reason, are in `scripts/hooks/rules.ts`.
 - a temporary folder of one machine (under `/var/folders` or `/private/tmp`).
 - a personal e-mail address (Gmail, Outlook, iCloud, Proton and similar). Use an address at `example.com`, or your GitHub noreply address as the author of your commits.
 - a word from your own private lists, which never enter the repository:
@@ -50,7 +50,7 @@ A line that you add is refused when it contains:
 
   A refusal names the line of the term in your list, never the term.
 
-These files are refused by name: `.env` and `.env.*` (except `.env.example` and `.env.sample`), private keys and certificates (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa` and similar), `.claude/settings.local.json`, `.atl/`, `odd/` and `.vercel/`.
+These files are refused by name: `.env` and `.env.*` (except `.env.example` and `.env.sample`), private keys and certificates (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa` and similar), `.claude/settings.local.json`, `.atl/`, `odd/` and `.vercel/`. A file over 512 KiB is refused too: keep large or generated files out of git, and compress a screenshot.
 
 ### Secrets
 

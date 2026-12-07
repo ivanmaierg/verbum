@@ -87,7 +87,7 @@ else
   else
     url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${name}"
     echo "verbum hooks: downloading $url"
-    curl --proto '=https' --tlsv1.2 -fsSL -o "$work/$name" "$url" \
+    curl --proto '=https' --tlsv1.2 --retry 3 --retry-connrefused -fsSL -o "$work/$name" "$url" \
       || fail "the download of $name failed" "check the network and run the command again, or pass --archive <file>"
   fi
   actual=$(sha256 "$work/$name")
