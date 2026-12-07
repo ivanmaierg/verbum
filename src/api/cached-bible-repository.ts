@@ -13,7 +13,9 @@ import { makeTranslationId, type TranslationId } from "@/domain/translations";
 
 // Bump CACHE_VERSION when the adapter's parsing changes what a Chapter holds:
 // entries written by older versions are then ignored and fetched again.
-export const CACHE_VERSION = 1;
+// 2: verses with { lineBreak } or { heading } items are kept. Version 1
+// entries hold chapters with missing verses (Psalm 12 with 6 of 8).
+export const CACHE_VERSION = 2;
 
 export const cacheKey = (translationId: TranslationId, book: BookId, chapter: number): string =>
   `v${CACHE_VERSION}-${translationId}-${book}-${chapter}.json`;

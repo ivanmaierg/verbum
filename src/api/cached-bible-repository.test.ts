@@ -85,6 +85,23 @@ describe("makeCachedBibleRepository", () => {
     expect(JSON.parse(result.stored!)).toEqual({ verses: john3.verses });
   });
 
+  // Entries written before verses with line breaks were kept (version 1) hold
+  // chapters with missing verses: they must not be served.
+  it("an entry written by an older cache version is a miss: the chapter is fetched again", async () => {
+    const inner = countingRepo(Effect.succeed(john3));
+    const chapter = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* KeyValueStore.KeyValueStore;
+        yield* store.set(`v1-${DEFAULT_TRANSLATION_ID}-${jhn}-3.json`, JSON.stringify({ verses: [] }));
+        const repo = yield* makeCachedBibleRepository(inner.repo);
+        return yield* repo.getChapter(DEFAULT_TRANSLATION_ID, jhn, 3);
+      }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+    );
+    expect(CACHE_VERSION).toBeGreaterThanOrEqual(2);
+    expect(inner.calls()).toBe(1);
+    expect(chapter).toEqual(john3);
+  });
+
   it("a corrupt entry is a miss: refetch and overwrite it", async () => {
     const inner = countingRepo(Effect.succeed(john3));
     const result = await Effect.runPromise(
