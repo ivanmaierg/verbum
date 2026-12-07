@@ -19,8 +19,10 @@ import {
   LINE_RULES,
   localRules,
   privateFindings,
-  termRules,
+  MAX_FILE_BYTES,
   refProblem,
+  sizeProblem,
+  termRules,
 } from "./rules";
 
 const HOOKS = import.meta.dir;
@@ -169,7 +171,9 @@ describe("the pinned gitleaks", () => {
 // milliseconds.
 setDefaultTimeout(60_000);
 
-const GITLEAKS = gitleaks();
+// Looked up when a test needs it: the rule tests above run without gitleaks.
+let found: string | undefined;
+const GITLEAKS = (): string => (found ??= gitleaks());
 const VERSION = pinnedGitleaksVersion(readFileSync(join(HOOKS, "install.sh"), "utf8"));
 const scratch: string[] = [];
 afterAll(() => {
@@ -227,7 +231,7 @@ function repo(scripts: { typecheck?: string; test?: string } = {}): string {
   // The pinned gitleaks where install.sh puts it (a link: no download).
   const tools = join(dir, ".git", "verbum-tools", `gitleaks-${VERSION}`);
   mkdirSync(tools, { recursive: true });
-  symlinkSync(GITLEAKS, join(tools, "gitleaks"));
+  symlinkSync(GITLEAKS(), join(tools, "gitleaks"));
   return dir;
 }
 
@@ -445,7 +449,7 @@ describe("install.sh", () => {
   const placeGitleaks = (dir: string) => {
     const target = join(dir, ".git", "verbum-tools", `gitleaks-${VERSION}`);
     mkdirSync(target, { recursive: true });
-    symlinkSync(GITLEAKS, join(target, "gitleaks"));
+    symlinkSync(GITLEAKS(), join(target, "gitleaks"));
   };
 
   it("refuses an archive whose checksum is not the pinned one, and installs nothing", () => {
@@ -478,5 +482,101 @@ describe("install.sh", () => {
     expect(r.out).toContain("core.hooksPath is already set to .husky");
     expect(sh(dir, ["bash", "scripts/hooks/install.sh", "--force"]).code).toBe(0);
     expect(ok(dir, ["git", "config", "--get", "core.hooksPath"]).trim()).toBe("scripts/hooks");
+  });
+});
+
+describe("review follow-up: edge cases of the checks", () => {
+  it("blocks private data that a merge commit adds itself (a conflict resolution)", () => {
+    const dir = repo();
+    stage(dir, "a.txt", "base\n");
+    expect(commit(dir, "docs: add a").code).toBe(0);
+    ok(dir, ["git", "switch", "-q", "-c", "side"]);
+    stage(dir, "a.txt", "side\n");
+    expect(commit(dir, "docs: side").code).toBe(0);
+    ok(dir, ["git", "switch", "-q", "main"]);
+    stage(dir, "a.txt", "main\n");
+    expect(commit(dir, "docs: main").code).toBe(0);
+    sh(dir, ["git", "merge", "-q", "--no-verify", "side"]);
+    writeFileSync(join(dir, "a.txt"), `${linuxHome("bob")}\n`);
+    ok(dir, ["git", "add", "a.txt"]);
+    expect(commit(dir, "Merge branch side", "--no-verify").code).toBe(0);
+    const blocked = sh(dir, ["git", "push", "-q", "origin", "main"]);
+    expect(blocked.code).not.toBe(0);
+    expect(blocked.out).toContain("a.txt:1: an absolute path of a home folder");
+  });
+
+  it("blocks private data on a # line that git keeps (git commit -m)", () => {
+    const dir = repo();
+    stage(dir, "a.txt", "a\n");
+    const blocked = sh(dir, ["git", "commit", "-q", "-m", "docs: add a", "-m", `# from ${home("alice")}`]);
+    expect(blocked.code).not.toBe(0);
+    expect(blocked.out).toContain("an absolute path of a home folder");
+  });
+
+  it("reports a private pattern that does not compile with a fix, not a stack trace", () => {
+    const dir = repo();
+    writeFileSync(join(dir, ".git", "info", "private-patterns"), "ok\n(unclosed\n");
+    stage(dir, "a.txt", "a\n");
+    const blocked = commit(dir, "docs: add a");
+    expect(blocked.code).not.toBe(0);
+    expect(blocked.out).toContain("line 2 of .git/info/private-patterns is not a regular expression");
+    expect(blocked.out).toContain("Fix:");
+    expect(blocked.out).not.toMatch(/\n\s+at /);
+  });
+
+  it("CI falls back to a full scan when the base commit is not in the clone (a force-push)", () => {
+    const dir = repo();
+    const r = sh(dir, ["bun", join(HOOKS, "check.ts"), "ci"], {
+      VERBUM_CI_EVENT: "push",
+      VERBUM_CI_BASE: "1".repeat(40),
+      VERBUM_CI_HEAD: ok(dir, ["git", "rev-parse", "HEAD"]).trim(),
+    });
+    expect([r.code, r.out]).toEqual([0, expect.stringContaining("is not in this clone")]);
+  });
+
+  it("says when the tests ran on files that differ from the pushed commit", () => {
+    const dir = repo();
+    ok(dir, ["git", "switch", "-q", "-c", "other"]);
+    stage(dir, "b.txt", "b\n");
+    expect(commit(dir, "docs: add b").code).toBe(0);
+    ok(dir, ["git", "switch", "-q", "main"]);
+    const pushed = sh(dir, ["git", "push", "-q", "origin", "other"]);
+    expect(pushed.code).toBe(0);
+    expect(pushed.out).toContain("the typecheck and the tests ran on the checked-out files");
+  });
+
+  it("retries the download of gitleaks", () => {
+    expect(readFileSync(join(HOOKS, "install.sh"), "utf8")).toContain("--retry 3 --retry-connrefused");
+  });
+});
+
+describe("the file size limit", () => {
+  it("passes the largest tracked file and refuses a file over the limit", () => {
+    expect(sizeProblem(300 * 1024)).toBeNull();
+    expect(sizeProblem(MAX_FILE_BYTES)).toBeNull();
+    expect(sizeProblem(MAX_FILE_BYTES + 1)).toContain("a file over 512 KiB");
+  });
+
+  it("blocks a staged file over the limit and passes a smaller one", () => {
+    const dir = repo();
+    mkdirSync(join(dir, "img"));
+    writeFileSync(join(dir, "img", "big.png"), randomBytes(MAX_FILE_BYTES + 10));
+    ok(dir, ["git", "add", "img/big.png"]);
+    const blocked = commit(dir, "docs: add a picture");
+    expect(blocked.code).not.toBe(0);
+    expect(blocked.out).toContain("img/big.png: a file over 512 KiB");
+    writeFileSync(join(dir, "img", "big.png"), randomBytes(100 * 1024));
+    ok(dir, ["git", "add", "img/big.png"]);
+    expect(commit(dir, "docs: add a picture").code).toBe(0);
+  });
+
+  it("blocks a pushed commit with a file over the limit", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "big.bin"), randomBytes(MAX_FILE_BYTES + 10));
+    ok(dir, ["git", "add", "big.bin"]);
+    expect(commit(dir, "chore: add a blob", "--no-verify").code).toBe(0);
+    const blocked = sh(dir, ["git", "push", "-q", "origin", "main"]);
+    expect(blocked.code).not.toBe(0);
+    expect(blocked.out).toContain("big.bin: a file over 512 KiB");
   });
 });

@@ -84,9 +84,23 @@ export function blockedPath(path: string): string | null {
   return BLOCKED_PATHS.find((b) => b.test(path))?.rule ?? null;
 }
 
-// Home folders that are not a person's: the demo sandbox user, the GitHub
-// Actions runner, macOS's shared folder.
-const PUBLIC_HOMES = new Set(["demo", "runner", "Shared"]);
+// Large files make every clone slower and are often generated or private
+// exports. The largest tracked file today is under 300 KB.
+export const MAX_FILE_BYTES = 512 * 1024;
+
+export function sizeProblem(bytes: number): string | null {
+  return bytes > MAX_FILE_BYTES
+    ? `a file over ${MAX_FILE_BYTES / 1024} KiB; keep large or generated files out of git (compress a screenshot)`
+    : null;
+}
+
+// The accepted cases of the home-folder rule, each with its reason. They live
+// here, next to the rule, so a new case is a reviewed code change.
+const PUBLIC_HOMES = new Set([
+  "demo", // the unprivileged user of the demo sandbox (demo/server/config.ts)
+  "runner", // the GitHub Actions runner, in CI logs and examples
+  "Shared", // macOS's shared folder, which belongs to no person
+]);
 
 // Domains of personal mailboxes. Addresses at example domains, at
 // users.noreply.github.com or at a project's own domain pass.

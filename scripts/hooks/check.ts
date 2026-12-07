@@ -15,13 +15,13 @@ import { join } from "node:path";
 import {
   addedLines,
   blockedPath,
-  cleanMessage,
   commitMessageProblem,
   LINE_RULES,
   localRules,
   messageFindings,
   privateFindings,
   refProblem,
+  sizeProblem,
   termRules,
   type Finding,
   type LineRule,
@@ -117,6 +117,18 @@ export function gitleaks(): string {
 // The private words of this machine and of CI, which never live in the
 // repository: the owner's terms file, this clone's patterns, a CI setting.
 export function extraRules(): LineRule[] {
+  try {
+    return loadExtraRules();
+  } catch (error) {
+    throw new HookFailure(
+      "a private pattern does not compile",
+      [error instanceof Error ? error.message : String(error)],
+      "fix or remove that line of the file (the message names the line, never the pattern)",
+    );
+  }
+}
+
+function loadExtraRules(): LineRule[] {
   const rules: LineRule[] = [];
   const terms = join(homedir(), ".config", "repo-security", "private-terms.txt");
   if (existsSync(terms)) rules.push(...termRules(readFileSync(terms, "utf8"), "~/.config/repo-security/private-terms.txt"));
@@ -133,27 +145,57 @@ const describe = (f: Finding, commit?: string): string =>
 function checkPrivateStaged(): void {
   const diff = git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR");
   const findings = privateFindings(addedLines(diff), extraRules());
-  if (findings.length > 0) {
+  const added = git("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR").split("\0").filter((p) => p !== "");
+  const big = oversized(added.map((p) => ({ path: p, bytes: Number(git("cat-file", "-s", `:${p}`).trim()) })));
+  if (findings.length > 0 || big.length > 0) {
     throw new HookFailure(
-      "private data in the staged changes",
-      findings.map((f) => describe(f)),
+      "private data or a file that must not be committed, in the staged changes",
+      [...findings.map((f) => describe(f)), ...big],
       "remove it from the file (or unstage the file: git restore --staged <file>), then commit again",
     );
   }
 }
 
-// The commits that a range adds, oldest first, without merge commits.
+// "path: rule" for each file over the size limit.
+function oversized(files: ReadonlyArray<{ path: string; bytes: number }>): string[] {
+  return files.flatMap((f) => {
+    const problem = sizeProblem(f.bytes);
+    return problem === null ? [] : [`${f.path}: ${problem}`];
+  });
+}
+
+// The size of each file that a commit adds or changes.
+function commitSizes(sha: string): Array<{ path: string; bytes: number }> {
+  const paths = git("show", "--format=", "--name-only", "-z", "--diff-filter=ACMR", sha).split("\0").filter((p) => p !== "");
+  if (paths.length === 0) return [];
+  return git("ls-tree", "-r", "-l", "-z", sha, "--", ...paths)
+    .split("\0")
+    .filter((l) => l !== "")
+    .map((l) => {
+      const [meta = "", path = ""] = l.split("\t");
+      return { path, bytes: Number(meta.trim().split(/\s+/)[3]) };
+    });
+}
+
+// The commits that a range adds, oldest first, merge commits included.
 function commits(revs: ReadonlyArray<string>): string[] {
-  const out = git("rev-list", "--reverse", "--no-merges", ...revs).trim();
+  const out = git("rev-list", "--reverse", ...revs).trim();
   return out === "" ? [] : out.split("\n");
+}
+
+// What a commit adds. For a merge, --remerge-diff (git 2.36 or later) shows only
+// what the merge itself adds over an automatic merge: a conflict resolution.
+function commitDiff(sha: string): string {
+  return git("show", "--remerge-diff", "--format=", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", sha);
 }
 
 function checkPrivateCommits(list: ReadonlyArray<string>): void {
   const extra = extraRules();
   const lines: string[] = [];
   for (const sha of list) {
-    const diff = git("show", "--format=", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", sha);
+    const diff = commitDiff(sha);
     for (const f of privateFindings(addedLines(diff), extra)) lines.push(describe(f, sha));
+    for (const big of oversized(commitSizes(sha))) lines.push(`${sha.slice(0, 8)} ${big}`);
   }
   if (lines.length > 0) {
     throw new HookFailure(
@@ -217,6 +259,8 @@ function checkTree(): void {
     const full = join(top, path);
     if (!existsSync(full)) continue;
     const bytes = readFileSync(full);
+    const size = sizeProblem(bytes.length);
+    if (size !== null) lines.push(`${path}: ${size}`);
     if (bytes.length > MAX_TREE_FILE || bytes.includes(0)) continue;
     bytes
       .toString("utf8")
@@ -277,7 +321,8 @@ function preCommit(): void {
 function commitMsg(file: string | undefined): void {
   if (file === undefined) throw new HookFailure("commit-msg needs the message file", [], "run it from git");
   const raw = readFileSync(file, "utf8");
-  const found = messageFindings(cleanMessage(raw), [...LINE_RULES, ...extraRules()]);
+  // Every line up to the scissors: with `git commit -m`, git keeps "#" lines.
+  const found = messageFindings(raw.replace(/\r\n/g, "\n").split(/^# -+ >8 -+$/m)[0] ?? "", [...LINE_RULES, ...extraRules()]);
   if (found.length > 0) {
     throw new HookFailure(
       "private data in the commit message",
@@ -300,6 +345,7 @@ async function prePush(remote: string | undefined): Promise<void> {
   const input = await Bun.stdin.text();
   const all: string[] = [];
   const revSets: string[][] = [];
+  const tips: string[] = [];
   for (const line of input.split("\n")) {
     const parts = line.trim().split(/\s+/);
     if (parts.length !== 4) continue;
@@ -312,6 +358,7 @@ async function prePush(remote: string | undefined): Promise<void> {
     const known = !ZERO.test(remoteSha) && run(["git", "cat-file", "-e", `${remoteSha}^{commit}`]).code === 0;
     const revs = known ? [`${remoteSha}..${localSha}`] : [localSha, "--not", `--remotes=${remote ?? "origin"}`];
     revSets.push(revs);
+    tips.push(localSha);
     for (const sha of commits(revs)) if (!all.includes(sha)) all.push(sha);
   }
   if (all.length === 0) return;
@@ -319,6 +366,15 @@ async function prePush(remote: string | undefined): Promise<void> {
   checkMessages(all);
   for (const revs of revSets) scanSecrets(["git", `--log-opts=${revs.join(" ")}`]);
   runTests(all);
+  // The typecheck and the tests run on the files of this worktree. Say so when
+  // those are not the pushed commit.
+  const head = git("rev-parse", "HEAD").trim();
+  const dirty = git("status", "--porcelain", "--untracked-files=no").trim() !== "";
+  if (dirty || tips.some((t) => t !== head)) {
+    process.stdout.write(
+      "verbum hooks: note: the typecheck and the tests ran on the checked-out files, which differ from what you push. Check out the pushed branch, with no local edits, for a full check; CI runs them on the pushed commits.\n",
+    );
+  }
 }
 
 // CI: VERBUM_CI_EVENT is the GitHub event name; VERBUM_CI_BASE and
@@ -329,7 +385,13 @@ function ci(): void {
   const head = process.env.VERBUM_CI_HEAD ?? "";
   const sha = /^[0-9a-f]{40}$/;
   checkTree();
-  if ((event === "pull_request" || event === "push") && sha.test(base) && !ZERO.test(base) && sha.test(head)) {
+  const isCommit = (rev: string) => run(["git", "cat-file", "-e", `${rev}^{commit}`]).code === 0;
+  const ranged = (event === "pull_request" || event === "push") && sha.test(base) && !ZERO.test(base) && sha.test(head);
+  if (ranged && !isCommit(base)) {
+    // After a force-push the old tip is in no ref, so the clone lacks it.
+    process.stdout.write(`verbum hooks: the base ${base.slice(0, 8)} is not in this clone (a force-push?); checking the whole history instead\n`);
+  }
+  if (ranged && isCommit(base)) {
     const revs = [`${base}..${head}`];
     const list = commits(revs);
     process.stdout.write(`verbum hooks: ${list.length} commits in ${base.slice(0, 8)}..${head.slice(0, 8)}\n`);
@@ -337,7 +399,7 @@ function ci(): void {
     checkMessages(list);
     scanSecrets(["git", `--log-opts=${revs.join(" ")}`]);
   } else {
-    process.stdout.write("verbum hooks: no commit range; scanning the whole history for secrets\n");
+    if (!ranged) process.stdout.write("verbum hooks: no commit range; scanning the whole history for secrets\n");
     scanSecrets(["git", "--log-opts=--all"]);
   }
 }
