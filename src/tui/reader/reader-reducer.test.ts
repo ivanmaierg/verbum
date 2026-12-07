@@ -302,11 +302,11 @@ describe("readerReducer", () => {
       expect(next.ref.chapter).toBe(4);
     });
 
-    it("is a no-op when chapter === 1 (floor)", () => {
+    it("stays on chapter 1 and says so (the floor)", () => {
       const state = makeLoaded(mockPassage, 0, 0);
       const adjustedState = { ...state, ref: { ...johnRef, chapter: 1 } } as ReaderState;
       const next = dispatch(adjustedState, { type: "ChapterRetreated" });
-      expect(next).toBe(adjustedState);
+      expect(next).toMatchObject({ kind: "loaded", ref: { chapter: 1 }, notice: "first chapter reached" });
     });
 
     it("is a no-op from awaiting", () => {

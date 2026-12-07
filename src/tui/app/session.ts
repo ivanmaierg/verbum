@@ -1,10 +1,10 @@
 // Why: Ivan's choices (2026-12-06) as pure functions of the reader state:
 //   - remember the last translation and position, reopen there (option B);
-//   - keep the current chapter visible and dimmed while the next one loads.
+//   - keep the current chapter visible while the next one loads (the reducer
+//     keeps it in the load's returnTo).
 // The app component wires them; these stay testable without a terminal.
 
 import type { Session } from "@/core/protocol";
-import type { DimmedPage } from "@/tui/app/messages";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import { DEFAULT_TRANSLATION_ID, makeTranslationId } from "@/domain/translations";
 
@@ -14,9 +14,6 @@ export const DEFAULT_TRANSLATION: CurrentTranslation = {
   id: DEFAULT_TRANSLATION_ID,
   name: "Berean Standard Bible",
 };
-
-// The page shown dimmed while the next chapter loads (its Schema is in messages.ts).
-export type { DimmedPage } from "@/tui/app/messages";
 
 // sessionOf — what to save for a loaded chapter: the chapter, the verse at
 // the cursor, and the translation. Nothing for other states.
@@ -79,20 +76,6 @@ export function withCurrentTranslation(
 // translationAfter — the translation being read after a transition.
 export function translationAfter(next: ReaderState, current: CurrentTranslation): CurrentTranslation {
   return next.kind === "loaded" ? { id: next.translationId, name: next.translationName } : current;
-}
-
-// dimmedAfter — keep the page on screen while its successor loads (n, p, a
-// new translation); drop it once anything else is shown.
-export function dimmedAfter(
-  prev: ReaderState,
-  next: ReaderState,
-  current: DimmedPage | null,
-): DimmedPage | null {
-  if (next.kind !== "loading") return null;
-  if (prev.kind === "loaded") {
-    return { passage: prev.passage, cursorIndex: prev.cursorIndex, pageStartIndex: prev.pageStartIndex };
-  }
-  return prev.kind === "loading" ? current : null;
 }
 
 // resumeState — the reader state that reopens a saved session.

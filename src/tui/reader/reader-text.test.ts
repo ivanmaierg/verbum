@@ -4,7 +4,7 @@ import { GLYPHS } from "@/tui/chrome/chrome";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import type { Reference } from "@/domain/reference";
 import type { Passage } from "@/domain/passage";
-import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
+import { DEFAULT_TRANSLATION_ID, makeTranslationId } from "@/domain/translations";
 
 const johnRef: Reference = {
   book: "JHN" as import("@/domain/book-id").BookId,
@@ -73,8 +73,21 @@ describe("hintsFor (the key hints of a state, least needed first)", () => {
     expect(hintsFor(chapterPhase)).toEqual(["Pick a chapter — John"]);
   });
 
-  it("loading: says so, and how to quit", () => {
-    expect(hintsFor({ kind: "loading", ref: johnRef, intent: "view", ...translation })).toEqual(["loading…", "q quit"]);
+  it("loading: names the chapter that is coming", () => {
+    expect(hintsFor({ kind: "loading", ref: johnRef, intent: "view", ...translation })).toEqual(["loading chapter 3"]);
+  });
+
+  it("loading another translation of the chapter on screen: names the translation", () => {
+    expect(
+      hintsFor({
+        kind: "loading",
+        ref: johnRef,
+        intent: "view",
+        translationId: makeTranslationId("KJV"),
+        translationName: "King James Version",
+        returnTo: loaded,
+      }),
+    ).toEqual(["loading King James Version"]);
   });
 
   it("verse picker: rows, cells, accept, cancel", () => {

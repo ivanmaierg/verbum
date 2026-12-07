@@ -33,6 +33,9 @@ const Loaded = Schema.Struct({
   pageStartIndex: Schema.Number,
   versePicker: Schema.NullOr(Schema.Struct({ selectedIndex: Schema.Number })),
   translationPicker: Schema.NullOr(TranslationPickerSubStateSchema),
+  // What just could not be done ("last chapter reached", a chapter that did
+  // not load). It lasts until the next key.
+  notice: Schema.optionalKey(Schema.String),
   ...translationFields,
 });
 
@@ -40,6 +43,18 @@ const NetworkError = Schema.Struct({
   kind: Schema.Literal("network-error"),
   ref: ReferenceSchema,
   reason: RepoError,
+  ...translationFields,
+});
+
+// A chapter is on its way; "pick-verse" opens the verse picker when it lands.
+const Loading = Schema.Struct({
+  kind: Schema.Literal("loading"),
+  ref: ReferenceSchema,
+  intent: Schema.Literals(["view", "pick-verse"]),
+  // The chapter this load left (n, p, another translation). It stays on
+  // screen while the load runs, and the reader returns to it if the load
+  // fails. Absent for a first reference.
+  returnTo: Schema.optionalKey(Loaded),
   ...translationFields,
 });
 
@@ -58,13 +73,6 @@ const Awaiting = Schema.Struct({
   returnTo: Schema.optional(Schema.Union([Loaded, NetworkError])),
 });
 
-// A chapter is on its way; "pick-verse" opens the verse picker when it lands.
-const Loading = Schema.Struct({
-  kind: Schema.Literal("loading"),
-  ref: ReferenceSchema,
-  intent: Schema.Literals(["view", "pick-verse"]),
-  ...translationFields,
-});
 
 export const ReaderStateSchema = Schema.Union([Awaiting, Loading, Loaded, NetworkError]);
 

@@ -92,7 +92,15 @@ const MIN_GAP = 2;
 // genre is dropped first (it is the least needed), then the translation name
 // is cut, then the title is cut. The title is never dropped: it says where
 // the reader is.
-export function friezeLayout(title: string, genre: string, translation: string, width: number): FriezeLayout {
+export function friezeLayout(
+  title: string,
+  genre: string,
+  translation: string,
+  width: number,
+  // "centre": the centre is the loading animation, which must stay; the
+  // translation name is then cut or dropped to make room for it.
+  keep: "translation" | "centre" = "translation",
+): FriezeLayout {
   const space = (n: number) => " ".repeat(Math.max(0, n));
   const inner = Math.max(0, width - 2);
   const left = truncateWidth(title, inner);
@@ -104,8 +112,8 @@ export function friezeLayout(title: string, genre: string, translation: string, 
   if (genreFits) {
     // The genre stays only when the whole translation name fits after it.
     const room = width - (genreStart + genreWidth) - MIN_GAP - 1;
-    if (displayWidth(translation) <= room) {
-      const right = translation;
+    if (displayWidth(translation) <= room || keep === "centre") {
+      const right = room >= 4 ? truncateWidth(translation, room) : "";
       return {
         left: " " + left,
         gapLeft: space(genreStart - 1 - leftWidth),
@@ -163,6 +171,10 @@ export function hudLayout(input: { leftWidth: number; hints: readonly string[]; 
   readonly hints: string;
 } {
   const room = input.width - input.leftWidth - MIN_GAP - 1;
-  const hints = room > 0 ? fitHints(input.hints, room, HUD_HINT_SEPARATOR) : "";
+  const fitted = room > 0 ? fitHints(input.hints, room, HUD_HINT_SEPARATOR) : "";
+  // Not even the last hint fits ("loading King James Version" in a narrow
+  // terminal): it is cut, not dropped, when there is room to read it.
+  const last = input.hints[input.hints.length - 1];
+  const hints = fitted === "" && last !== undefined && room >= 10 ? truncateWidth(last, room) : fitted;
   return { gap: " ".repeat(Math.max(0, input.width - input.leftWidth - displayWidth(hints) - 1)), hints };
 }

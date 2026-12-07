@@ -32,7 +32,9 @@ export function hintsFor(state: ReaderState, glyphs: Glyphs = GLYPHS.rich): stri
     ];
   }
   if (state.kind === "loading") {
-    return ["loading…", "q quit"];
+    // Another translation of the chapter on screen: name the translation.
+    const otherTranslation = state.returnTo !== undefined && state.returnTo.translationId !== state.translationId;
+    return [otherTranslation ? `loading ${state.translationName}` : `loading chapter ${state.ref.chapter}`];
   }
   if (state.kind === "loaded") {
     if (state.translationPicker !== null) {
