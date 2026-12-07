@@ -57,7 +57,7 @@ export function parseShell(input: string): Parsed {
   let raw = "";
   let inWord = false;
   let skipNext = false; // the target of a redirection
-  const heredocs: Array<{ delimiter: string; stripTabs: boolean; pipeline: number }> = [];
+  const heredocs: Array<{ delimiter: string; stripTabs: boolean; pipeline: number; quoted: boolean }> = [];
   const bodies: Array<{ pipeline: number; body: string }> = [];
 
   const endWord = () => {
@@ -166,6 +166,9 @@ export function parseShell(input: string): Parsed {
             body.push(line);
           }
           bodies.push({ pipeline: doc.pipeline, body: body.join("\n") });
+          // With an unquoted delimiter the shell runs $( ) and ` ` in the
+          // body: read it as a double-quoted word to find them.
+          if (!doc.quoted) nested.push(...parseShell(`"${body.join("\n").replace(/["\\]/g, "\\$&")}"`).nested);
         }
         heredocs.length = 0;
       }
@@ -199,19 +202,22 @@ export function parseShell(input: string): Parsed {
       }
       while (input[j] === " " || input[j] === "\t") j++;
       let delimiter = "";
+      let quoted = false;
       while (j < input.length && !/[\s;|&<>()]/.test(input[j]!)) {
         const d = input[j]!;
         if (d === "'" || d === '"') {
           const end = input.indexOf(d, j + 1);
           const stop = end === -1 ? input.length : end;
           delimiter += input.slice(j + 1, stop);
+          quoted = true;
           j = stop + 1;
         } else {
-          if (d !== "\\") delimiter += d;
+          if (d === "\\") quoted = true;
+          else delimiter += d;
           j++;
         }
       }
-      heredocs.push({ delimiter, stripTabs, pipeline: pipelines.length });
+      heredocs.push({ delimiter, stripTabs, pipeline: pipelines.length, quoted });
       i = j - 1;
     } else if (c === ">" || c === "<") {
       // A redirection: drop it and its target. A digit before it (2>) is

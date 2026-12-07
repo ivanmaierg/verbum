@@ -140,6 +140,12 @@ describe("review follow-up of the agent hooks", () => {
     expect(refused(["cat <<'EOF' | sh", "rm -rf /", "EOF"].join("\n"))).toEqual([expect.stringContaining("outside the repository")]);
   });
 
+  it("checks $( ) in a here-document with an unquoted delimiter, not with a quoted one", () => {
+    expect(refused(["cat <<EOF > notes.md", "$(git push --force origin main)", "EOF"].join("\n"))).toEqual([expect.stringContaining("force push")]);
+    expect(refused(["cat <<'EOF' > notes.md", "$(git push --force origin main)", "EOF"].join("\n"))).toEqual([]);
+    expect(refused(["cat <<EOF > notes.md", 'say "hello" and $(date)', "EOF"].join("\n"))).toEqual([]);
+  });
+
   it("refuses every change of the hooks path, also through export and --config-env, and passes reads", () => {
     const exported = "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git commit -m x";
     expect(refused(exported)).toEqual([expect.stringContaining("core.hooksPath")]);
