@@ -59,7 +59,7 @@ The rest of this doc describes the target flow. Parts of it are not built yet. T
 
 - A terminal of 156 columns or more shows a double page: two pages side by side, like an open book. `↑` `↓` cross from one page to the other.
 
-**Options** (environment): `VERBUM_THEME=fresco|incunable`, `VERBUM_GLYPHS=plain`, `VERBUM_NO_MOTION=1`, `VERBUM_SPREAD=off`, `NO_COLOR=1`.
+**Options** (environment): `VERBUM_THEME=terminal|fresco|incunable|auto` (the default is `terminal`, or the theme saved with a palette `Theme` command), `VERBUM_GLYPHS=plain`, `VERBUM_NO_MOTION=1`, `VERBUM_SPREAD=off`, `NO_COLOR=1`.
 
 ## Modes of interaction
 
@@ -138,7 +138,7 @@ Five views in v1, each with a single responsibility:
 
 ## Command palette (Ctrl+K) — the spine of the TUI
 
-> **Built today:** the key is `/`. The overlay is titled `INDEX`. It has three sections: References, Books and Commands (`Switch translation`, `Red letter`, `Show keybindings`, `Quit`). The examples below with `niv`, `help` and `quit` describe the target, not today's palette.
+> **Built today:** the key is `/`. The overlay is titled `INDEX`. It has three sections: References, Books and Commands (`Switch translation`, `Red letter`, the four `Theme` commands, `Show keybindings`, `Quit`). The examples below with `niv`, `help` and `quit` describe the target, not today's palette.
 
 Pressing `Ctrl+K` (or `:`) anywhere opens an overlay with a fuzzy-filtered input. The palette dispatches **both references and commands**:
 

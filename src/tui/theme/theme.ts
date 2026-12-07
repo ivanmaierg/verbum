@@ -1,16 +1,26 @@
-// Why: the visual identity has one token set and two themes (ADR 0012).
-// Fresco is for a dark terminal, Incunable for a light one. verbum never
-// paints the background and never forces a base text color: `text` is the
-// terminal's default foreground. Every other token is a hue chosen for
-// contrast on that kind of terminal.
+// Why: the visual identity has one token set and three themes (ADR 0012).
+// `terminal`, the default, takes every accent from the terminal's own 16
+// colors, so verbum follows the user's setup. Fresco is for a dark terminal,
+// Incunable for a light one. verbum never paints the background and never
+// forces a base text color: `text` is the terminal's default foreground.
 //
 // Shell tokens draw structure and identity (stone, dim, gold, lapis, rubric).
 // Ghost tokens mark what is alive (signal, amber). `signal` is the successor
 // of the single `accent` token.
 
 import { RGBA, TextAttributes } from "@opentui/core";
+import { THEME_CHOICES, type ThemeChoice } from "@/core/protocol";
 
-export type ThemeName = "fresco" | "incunable";
+export type { ThemeChoice } from "@/core/protocol";
+
+// The themes verbum draws. A choice of `auto` draws Fresco or Incunable.
+export type ThemeName = "terminal" | PaletteTheme;
+
+// The themes with verbum's own hex palette.
+export type PaletteTheme = "fresco" | "incunable";
+
+// The theme when neither VERBUM_THEME nor the preferences choose one.
+export const DEFAULT_THEME: ThemeChoice = "terminal";
 
 // How many colors the terminal can show. `none` is NO_COLOR or a dumb
 // terminal: structure then comes from attributes and glyphs.
@@ -21,7 +31,7 @@ export type TokenName = (typeof TOKEN_NAMES)[number];
 
 // The measured hex values (design round 2). Every text color is 4.2:1 or
 // better on the backgrounds tested.
-export const PALETTES: Record<ThemeName, Record<TokenName, string>> = {
+export const PALETTES: Record<PaletteTheme, Record<TokenName, string>> = {
   fresco: {
     stone: "#a08e72", // rules, frames
     dim: "#978c7a", // hints, labels
@@ -43,18 +53,28 @@ export const PALETTES: Record<ThemeName, Record<TokenName, string>> = {
 };
 
 // The terminal backgrounds the palettes were measured on.
-export const TESTED_BACKGROUNDS: Record<ThemeName, readonly string[]> = {
+export const TESTED_BACKGROUNDS: Record<PaletteTheme, readonly string[]> = {
   fresco: ["#1e1e1e", "#17130f"],
   incunable: ["#ffffff", "#efe6d2"],
 };
 
+type AccentName = Exclude<TokenName, "stone" | "dim">;
+
 // The 16-color slot of every token: bright colors on a dark terminal, normal
 // colors on a light one. stone and dim have no slot: they are the default
 // foreground with the DIM attribute.
-const ANSI16: Record<ThemeName, Record<Exclude<TokenName, "stone" | "dim">, number>> = {
+const ANSI16: Record<PaletteTheme, Record<AccentName, number>> = {
   fresco: { gold: 11, lapis: 12, rubric: 9, signal: 14, amber: 3 },
   incunable: { gold: 3, lapis: 4, rubric: 1, signal: 6, amber: 3 },
 };
+
+// The terminal theme: every accent is one of the six hue slots (1-6), which
+// every common palette (Solarized, Gruvbox, Dracula, Nord...) keeps readable
+// on its own background. The bright slots (8-15) are not used: Solarized puts
+// grey tones there. Each accent has its own slot, so gold and amber never
+// share a color. Red stays the rubric's; green (2) is not used, because it
+// reads as "success". stone and dim are the default foreground with DIM.
+export const TERMINAL_SLOTS: Record<AccentName, number> = { gold: 3, lapis: 4, rubric: 1, signal: 6, amber: 5 };
 
 // What a token means when there is no color at all.
 const NO_COLOR_ATTRIBUTES: Record<TokenName, number> = {
@@ -125,7 +145,18 @@ export function contrastRatio(a: string, b: string): number {
 
 const DEFAULT_FG = RGBA.defaultForeground();
 
+const DIMMED_TEXT: TokenStyle = { fg: DEFAULT_FG, attributes: TextAttributes.DIM };
+
+// The terminal theme's token: its slot at every color depth, or the
+// attributes alone without colors.
+function terminalTokenStyle(depth: ColorDepth, token: TokenName): TokenStyle {
+  if (depth === "none") return { fg: DEFAULT_FG, attributes: NO_COLOR_ATTRIBUTES[token] };
+  if (token === "stone" || token === "dim") return DIMMED_TEXT;
+  return { fg: RGBA.fromIndex(TERMINAL_SLOTS[token]), attributes: TextAttributes.NONE };
+}
+
 function tokenStyle(name: ThemeName, depth: ColorDepth, token: TokenName): TokenStyle {
+  if (name === "terminal") return terminalTokenStyle(depth, token);
   const hex = PALETTES[name][token];
   switch (depth) {
     case "truecolor":
@@ -134,7 +165,7 @@ function tokenStyle(name: ThemeName, depth: ColorDepth, token: TokenName): Token
       return { fg: RGBA.fromIndex(nearestAnsi256(hex), hex), attributes: TextAttributes.NONE };
     case "ansi16":
       return token === "stone" || token === "dim"
-        ? { fg: DEFAULT_FG, attributes: TextAttributes.DIM }
+        ? DIMMED_TEXT
         : { fg: RGBA.fromIndex(ANSI16[name][token], hex), attributes: TextAttributes.NONE };
     case "none":
       return { fg: DEFAULT_FG, attributes: NO_COLOR_ATTRIBUTES[token] };
@@ -146,8 +177,16 @@ function tokenStyle(name: ThemeName, depth: ColorDepth, token: TokenName): Token
 // know that color, so it uses the background the theme was measured on: dark
 // for Fresco, light for Incunable. With 16 or 256 colors it is black or
 // white. Without colors it is the INVERSE attribute.
+//
+// The terminal theme knows no hex at all: its selected row is reverse video,
+// so the terminal draws the signal slot behind text in its own background
+// color, whatever the palette. OpenTUI swaps fg and bg of an INVERSE cell
+// and then sends the reverse attribute: the cell goes out as the signal slot
+// on the default background, reversed. A bg left unset would come out as the
+// signal slot too, and the text would vanish (seen in tmux).
 function selectionStyle(name: ThemeName, depth: ColorDepth, signal: TokenStyle): Theme["selection"] {
   if (depth === "none") return { fg: DEFAULT_FG, attributes: TextAttributes.INVERSE };
+  if (name === "terminal") return { fg: DEFAULT_FG, bg: signal.fg, attributes: TextAttributes.INVERSE };
   const ground = TESTED_BACKGROUNDS[name][0]!;
   const fg =
     depth === "truecolor" ? RGBA.fromHex(ground) : RGBA.fromIndex(name === "fresco" ? 0 : 15, ground);
@@ -163,31 +202,30 @@ export function mixHex(a: string, b: string, share: number): string {
 }
 
 // The rain: the signal color, then 55% and 26% of it over the ground the
-// theme was measured on (the mock's .g2 and .g3). With 16 colors the tail is
-// the signal slot with DIM; without colors the head is BOLD and the tail DIM.
+// theme was measured on (the mock's .g2 and .g3). With 16 colors, and in the
+// terminal theme, the tail is the signal slot with DIM; without colors the
+// head is BOLD and the tail DIM.
 function rainStyles(name: ThemeName, depth: ColorDepth, signal: TokenStyle): Theme["rain"] {
+  if (depth === "none") {
+    return [
+      { fg: DEFAULT_FG, attributes: TextAttributes.BOLD },
+      { fg: DEFAULT_FG, attributes: TextAttributes.NONE },
+      { fg: DEFAULT_FG, attributes: TextAttributes.DIM },
+    ];
+  }
+  if (name === "terminal" || depth === "ansi16") {
+    const dimmed = { fg: signal.fg, attributes: TextAttributes.DIM };
+    return [signal, dimmed, dimmed];
+  }
   const ground = TESTED_BACKGROUNDS[name][0]!;
   const tail = [0.55, 0.26].map((share) => mixHex(PALETTES[name].signal, ground, share)) as [string, string];
-  switch (depth) {
-    case "truecolor":
-      return [signal, { fg: RGBA.fromHex(tail[0]), attributes: TextAttributes.NONE }, { fg: RGBA.fromHex(tail[1]), attributes: TextAttributes.NONE }];
-    case "ansi256":
-      return [
+  return depth === "truecolor"
+    ? [signal, { fg: RGBA.fromHex(tail[0]), attributes: TextAttributes.NONE }, { fg: RGBA.fromHex(tail[1]), attributes: TextAttributes.NONE }]
+    : [
         signal,
         { fg: RGBA.fromIndex(nearestAnsi256(tail[0]), tail[0]), attributes: TextAttributes.NONE },
         { fg: RGBA.fromIndex(nearestAnsi256(tail[1]), tail[1]), attributes: TextAttributes.NONE },
       ];
-    case "ansi16": {
-      const dimmed = { fg: signal.fg, attributes: TextAttributes.DIM };
-      return [signal, dimmed, dimmed];
-    }
-    case "none":
-      return [
-        { fg: DEFAULT_FG, attributes: TextAttributes.BOLD },
-        { fg: DEFAULT_FG, attributes: TextAttributes.NONE },
-        { fg: DEFAULT_FG, attributes: TextAttributes.DIM },
-      ];
-  }
 }
 
 function buildTheme(name: ThemeName, depth: ColorDepth): Theme {
@@ -239,13 +277,28 @@ export function dimmedTheme(theme: Theme): Theme {
   return dimmed;
 }
 
-// themeNameFor — Fresco for a dark terminal, Incunable for a light one.
-// `override` is VERBUM_THEME (for testing); a value that is not a theme is
-// ignored. A terminal that does not report its mode gets Fresco.
-export function themeNameFor(input: { mode: "dark" | "light" | null; override?: string | undefined }): ThemeName {
-  const override = input.override?.toLowerCase();
-  if (override === "fresco" || override === "incunable") return override;
-  return input.mode === "light" ? "incunable" : "fresco";
+// themeChoiceOf — the theme that `text` names (any case), or undefined when
+// it names none.
+export function themeChoiceOf(text: string | undefined): ThemeChoice | undefined {
+  const name = text?.toLowerCase();
+  return THEME_CHOICES.find((choice) => choice === name);
+}
+
+// themeChoiceFor — the theme to start with: VERBUM_THEME (`env`) wins, then
+// the saved choice, then the terminal theme. A VERBUM_THEME value that is not
+// a theme is ignored.
+export function themeChoiceFor(input: { env?: string | undefined; saved?: ThemeChoice | undefined }): ThemeChoice {
+  return themeChoiceOf(input.env) ?? input.saved ?? DEFAULT_THEME;
+}
+
+export type TerminalMode = "dark" | "light" | null;
+
+// themeNameFor — the theme a choice draws. `auto` is Fresco for a dark
+// terminal and Incunable for a light one; a terminal that does not report its
+// mode gets Fresco. Every other choice is its own theme.
+export function themeNameFor(choice: ThemeChoice, mode: TerminalMode): ThemeName {
+  if (choice !== "auto") return choice;
+  return mode === "light" ? "incunable" : "fresco";
 }
 
 // colorDepthFor — the colors the terminal shows, from its environment.

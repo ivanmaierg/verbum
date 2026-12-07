@@ -10,7 +10,7 @@ import { getChapter } from "@/application/get-chapter";
 import { pickVerseForDate } from "@/application/verse-pool";
 import { VERSE_POOL } from "@/application/verse-pool-data";
 import { ChapterCache } from "@/api/cached-bible-repository";
-import { PreferencesStore, type Session } from "@/application/ports/preferences-store";
+import { PreferencesStore, type Session, type ThemeChoice } from "@/application/ports/preferences-store";
 import { makeBookId } from "@/domain/book-id";
 import { chaptersForBook } from "@/domain/book-chapters";
 import {
@@ -53,6 +53,10 @@ export interface VerbumShape {
   // default. Saving fails like rememberSession.
   readonly redLetter: Effect.Effect<boolean>;
   readonly setRedLetter: (on: boolean) => Effect.Effect<void, PreferencesError>;
+  // The saved theme choice (ADR 0012), or undefined when there is none: the
+  // TUI then uses its default. Saving fails like rememberSession.
+  readonly theme: Effect.Effect<ThemeChoice | undefined>;
+  readonly setTheme: (theme: ThemeChoice) => Effect.Effect<void, PreferencesError>;
   // Downloads every chapter of a translation into the cache, for offline
   // reading (Ivan, 2026-12-06). Resumable: cached chapters cost nothing.
   // A chapter that fails is counted, not fatal; an unknown translation fails.
@@ -220,6 +224,8 @@ export const makeVerbumWith = (options: VerbumOptions = {}) => Effect.gen(functi
     setFavoriteTranslation: preferences.setFavorite,
     redLetter: preferences.loadRedLetter,
     setRedLetter: preferences.setRedLetter,
+    theme: preferences.loadTheme,
+    setTheme: preferences.setTheme,
     cacheLocation: cache.location,
     clearCache: cache.clear,
   } satisfies VerbumShape;

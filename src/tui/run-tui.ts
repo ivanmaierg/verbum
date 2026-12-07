@@ -9,12 +9,12 @@ import { Deferred, Effect, Exit, Layer, Logger, References } from "effect";
 import { Renderer } from "effect/ui";
 import { createCliRenderer } from "@opentui/core";
 import { OpenTuiHost } from "@effect/ui-opentui";
-import { colorDepthFor, themeNameFor } from "@/tui/theme/theme";
+import { colorDepthFor, themeChoiceFor, themeChoiceOf, themeNameFor } from "@/tui/theme/theme";
 import { glyphModeFor } from "@/tui/chrome/chrome";
 import { spreadEnabledFor } from "@/tui/reader/reader-layout";
 import { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession, RememberTheme } from "@/tui/app/fetch-chapter";
 
 // debugLogLayer — with VERBUM_DEBUG_LOG=<file>, debug log entries (such as a
 // preference save that failed, R4-002) are appended to that file. Off by
@@ -62,6 +62,14 @@ export function motionFor(env: Record<string, string | undefined>, isTTY: boolea
 // A terminal that answers its start-up queries without one does not wait.
 export const THEME_MODE_WAIT_MS = 200;
 
+// waitsForThemeMode — whether the first frame waits for the terminal's theme
+// mode. Only auto needs it, and the saved choice or the palette can choose
+// auto, so verbum waits unless VERBUM_THEME (`envTheme`) fixes another theme.
+export function waitsForThemeMode(envTheme: string | undefined): boolean {
+  const fixed = themeChoiceOf(envTheme);
+  return fixed === undefined || fixed === "auto";
+}
+
 export const MIN_COLUMNS = 60;
 export const MIN_ROWS = 20;
 
@@ -108,17 +116,25 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
           await r.closed;
         }),
     );
-    // Fresco for a dark terminal, Incunable for a light one. VERBUM_THEME
-    // overrides the terminal, so nothing waits for it.
-    const override = process.env.VERBUM_THEME;
-    const mode =
-      override === undefined || override === ""
-        ? yield* Effect.promise(() => renderer.waitForThemeMode(THEME_MODE_WAIT_MS))
-        : null;
-    const theme = themeNameFor({ mode, override });
+    // VERBUM_THEME wins, then the saved choice, then the terminal theme
+    // (ADR 0012). auto needs the terminal's mode: Fresco for a dark terminal,
+    // Incunable for a light one.
+    const envTheme = process.env.VERBUM_THEME;
+    const savedTheme = yield* verbum.theme;
+    const theme = themeChoiceFor({ env: envTheme, saved: savedTheme });
+    const terminalMode = waitsForThemeMode(envTheme)
+      ? yield* Effect.promise(() => renderer.waitForThemeMode(THEME_MODE_WAIT_MS))
+      : null;
     const colors = colorDepthFor(process.env);
     // With VERBUM_DEBUG_LOG, the trace says why this theme was chosen.
-    yield* Effect.logDebug("theme chosen", { theme, colors, terminalMode: mode, override: override ?? null });
+    yield* Effect.logDebug("theme chosen", {
+      theme,
+      draws: themeNameFor(theme, terminalMode),
+      colors,
+      terminalMode,
+      env: envTheme ?? null,
+      saved: savedTheme ?? null,
+    });
     yield* Renderer.mount(
       App,
       {
@@ -126,6 +142,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
         rows: process.stdout.rows ?? MIN_ROWS,
         resume,
         theme,
+        terminalMode,
         colors,
         glyphs: glyphModeFor(process.env),
         motion: motionFor(process.env, process.stdout.isTTY),
@@ -140,7 +157,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
   await Effect.runPromise(
     program.pipe(
       Effect.provide(
-        Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+        Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer).pipe(
           Layer.provideMerge(layer),
         ),
       ),

@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect";
 import { makeTranslationId } from "@/domain/translations";
 import { Command, Component } from "effect/ui";
-import { Session } from "@/core/protocol";
+import { Session, ThemeChoice } from "@/core/protocol";
 import type { PreferencesError } from "@/domain/errors";
 import { Verbum } from "@/core/verbum";
 import { AppMessage, ReferenceSchema } from "@/tui/app/messages";
@@ -110,6 +110,21 @@ export class RememberRedLetter extends Command.Service<RememberRedLetter>()("ver
     Effect.gen(function* () {
       const verbum = yield* Verbum;
       return ({ on }) => verbum.setRedLetter(on).pipe(traceFailedSave("red letter"), Effect.as(Component.noop));
+    }),
+  );
+}
+
+// RememberTheme — save the theme choice after a Theme command of the palette.
+// A failed save is not worth an error on screen.
+export class RememberTheme extends Command.Service<RememberTheme>()("verbum/RememberTheme", {
+  args: { theme: ThemeChoice },
+  // One at a time, in issue order: two quick switches end on the last one.
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const verbum = yield* Verbum;
+      return ({ theme }) => verbum.setTheme(theme).pipe(traceFailedSave("theme"), Effect.as(Component.noop));
     }),
   );
 }
