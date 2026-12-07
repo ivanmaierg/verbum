@@ -524,14 +524,17 @@ describe("review follow-up: edge cases of the checks", () => {
     expect(blocked.out).not.toMatch(/\n\s+at /);
   });
 
-  it("CI falls back to a full scan when the base commit is not in the clone (a force-push)", () => {
+  it("CI fails, with a fix and no stack trace, when the base commit is not in the clone (a force-push)", () => {
     const dir = repo();
     const r = sh(dir, ["bun", join(HOOKS, "check.ts"), "ci"], {
       VERBUM_CI_EVENT: "push",
       VERBUM_CI_BASE: "1".repeat(40),
       VERBUM_CI_HEAD: ok(dir, ["git", "rev-parse", "HEAD"]).trim(),
     });
-    expect([r.code, r.out]).toEqual([0, expect.stringContaining("is not in this clone")]);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("is not in this clone");
+    expect(r.out).toContain("Fix:");
+    expect(r.out).not.toMatch(/\n\s+at /);
   });
 
   it("says when the tests ran on files that differ from the pushed commit", () => {
@@ -599,5 +602,23 @@ describe("commit-msg and the lines git keeps", () => {
     });
     expect([r.code, r.out]).toEqual([0, ""]);
     expect(ok(dir, ["git", "log", "-1", "--format=%s"]).trim()).toBe("docs: add a");
+  });
+});
+
+describe("review follow-up 2: robustness", () => {
+  it("passes a staged submodule (a gitlink) instead of failing on its size", () => {
+    const dir = repo();
+    // The commit of a submodule lives in another repository: not here.
+    ok(dir, ["git", "update-index", "--add", "--cacheinfo", `160000,${"a".repeat(40)},vendor/lib`]);
+    const r = commit(dir, "chore: add a submodule");
+    expect([r.code, r.out]).toEqual([0, ""]);
+  });
+
+  it("pushes a commit that adds a submodule", () => {
+    const dir = repo();
+    // The commit of a submodule lives in another repository: not here.
+    ok(dir, ["git", "update-index", "--add", "--cacheinfo", `160000,${"a".repeat(40)},vendor/lib`]);
+    expect(commit(dir, "chore: add a submodule", "--no-verify").code).toBe(0);
+    expect(sh(dir, ["git", "push", "-q", "origin", "main"]).code).toBe(0);
   });
 });

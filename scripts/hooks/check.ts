@@ -145,8 +145,7 @@ const describe = (f: Finding, commit?: string): string =>
 function checkPrivateStaged(): void {
   const diff = git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR");
   const findings = privateFindings(addedLines(diff), extraRules());
-  const added = git("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR").split("\0").filter((p) => p !== "");
-  const big = oversized(added.map((p) => ({ path: p, bytes: Number(git("cat-file", "-s", `:${p}`).trim()) })));
+  const big = oversized(stagedSizes());
   if (findings.length > 0 || big.length > 0) {
     throw new HookFailure(
       "private data or a file that must not be committed, in the staged changes",
@@ -154,6 +153,22 @@ function checkPrivateStaged(): void {
       "remove it from the file (or unstage the file: git restore --staged <file>), then commit again",
     );
   }
+}
+
+// The size of each staged file that is added or changed, in two git calls.
+// A submodule (mode 160000) is skipped: its commit lives in another repository.
+function stagedSizes(): Array<{ path: string; bytes: number }> {
+  const fields = git("diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "--diff-filter=ACMR").split("\0");
+  const files: Array<{ path: string; blob: string }> = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [, mode = "", , blob = ""] = fields[i]!.split(" ");
+    if (mode !== "160000") files.push({ path: fields[i + 1]!, blob });
+  }
+  if (files.length === 0) return [];
+  const sizes = run(["git", "cat-file", "--batch-check=%(objectsize)"], { stdin: files.map((f) => f.blob).join("\n") + "\n" })
+    .out.trim()
+    .split("\n");
+  return files.map((f, i) => ({ path: f.path, bytes: Number(sizes[i]) }));
 }
 
 // "path: rule" for each file over the size limit.
@@ -166,15 +181,20 @@ function oversized(files: ReadonlyArray<{ path: string; bytes: number }>): strin
 
 // The size of each file that a commit adds or changes.
 function commitSizes(sha: string): Array<{ path: string; bytes: number }> {
-  const paths = git("show", "--format=", "--name-only", "-z", "--diff-filter=ACMR", sha).split("\0").filter((p) => p !== "");
-  if (paths.length === 0) return [];
-  return git("ls-tree", "-r", "-l", "-z", sha, "--", ...paths)
+  const paths = new Set(git("show", "--format=", "--name-only", "-z", "--diff-filter=ACMR", sha).split("\0").filter((p) => p !== ""));
+  if (paths.size === 0) return [];
+  // One listing of the whole tree, not every path as an argument (a huge
+  // commit would pass the limit of a command line). Submodules have no size.
+  return git("ls-tree", "-r", "-l", "-z", sha)
     .split("\0")
     .filter((l) => l !== "")
     .map((l) => {
       const [meta = "", path = ""] = l.split("\t");
-      return { path, bytes: Number(meta.trim().split(/\s+/)[3]) };
-    });
+      const [, type = "", , size = ""] = meta.trim().split(/\s+/);
+      return { path, type, bytes: Number(size) };
+    })
+    .filter((f) => f.type === "blob" && paths.has(f.path))
+    .map(({ path, bytes }) => ({ path, bytes }));
 }
 
 // The commits that a range adds, oldest first, merge commits included.
@@ -186,7 +206,9 @@ function commits(revs: ReadonlyArray<string>): string[] {
 // What a commit adds. For a merge, --remerge-diff (git 2.36 or later) shows only
 // what the merge itself adds over an automatic merge: a conflict resolution.
 function commitDiff(sha: string): string {
-  return git("show", "--remerge-diff", "--format=", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", sha);
+  const parents = git("rev-list", "--parents", "-n", "1", sha).trim().split(" ").length - 1;
+  const merge = parents > 1 ? ["--remerge-diff"] : [];
+  return git("show", ...merge, "--format=", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", sha);
 }
 
 function checkPrivateCommits(list: ReadonlyArray<string>): void {
@@ -402,10 +424,15 @@ function ci(): void {
   const isCommit = (rev: string) => run(["git", "cat-file", "-e", `${rev}^{commit}`]).code === 0;
   const ranged = (event === "pull_request" || event === "push") && sha.test(base) && !ZERO.test(base) && sha.test(head);
   if (ranged && !isCommit(base)) {
-    // After a force-push the old tip is in no ref, so the clone lacks it.
-    process.stdout.write(`verbum hooks: the base ${base.slice(0, 8)} is not in this clone (a force-push?); checking the whole history instead\n`);
+    // After a force-push the old tip is in no ref, so the clone lacks it. A
+    // scan of secrets alone would leave the pushed commits unchecked: fail.
+    throw new HookFailure(
+      `the base commit ${base.slice(0, 8)} is not in this clone (a force-push?), so the pushed commits cannot be listed`,
+      [],
+      "push the change as new commits on top, or open a pull request, whose base is always known",
+    );
   }
-  if (ranged && isCommit(base)) {
+  if (ranged) {
     const revs = [`${base}..${head}`];
     const list = commits(revs);
     process.stdout.write(`verbum hooks: ${list.length} commits in ${base.slice(0, 8)}..${head.slice(0, 8)}\n`);
