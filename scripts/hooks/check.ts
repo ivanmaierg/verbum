@@ -165,10 +165,13 @@ function stagedSizes(): Array<{ path: string; bytes: number }> {
     if (mode !== "160000") files.push({ path: fields[i + 1]!, blob });
   }
   if (files.length === 0) return [];
-  const sizes = run(["git", "cat-file", "--batch-check=%(objectsize)"], { stdin: files.map((f) => f.blob).join("\n") + "\n" })
-    .out.trim()
-    .split("\n");
-  return files.map((f, i) => ({ path: f.path, bytes: Number(sizes[i]) }));
+  const r = run(["git", "cat-file", "--batch-check=%(objectsize)"], { stdin: files.map((f) => f.blob).join("\n") + "\n" });
+  const sizes = r.out.trim().split("\n").map(Number);
+  // A size git cannot give is an error, never a pass.
+  if (r.code !== 0 || sizes.length !== files.length || sizes.some((n) => !Number.isFinite(n))) {
+    throw new HookFailure("git could not give the sizes of the staged files", [r.err.trim()].filter((l) => l !== ""), "check the repository with `git fsck`, then commit again");
+  }
+  return files.map((f, i) => ({ path: f.path, bytes: sizes[i]! }));
 }
 
 // "path: rule" for each file over the size limit.
