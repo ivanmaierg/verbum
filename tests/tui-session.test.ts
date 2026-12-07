@@ -39,7 +39,7 @@ const commands = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, Rem
 
 const frameWith = (app: { render: Effect.Effect<string> }, text: string) =>
   Effect.gen(function* () {
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 200; i++) {
       const frame = yield* app.render;
       if (frame.includes(text)) return frame;
       yield* Effect.sleep("20 millis");

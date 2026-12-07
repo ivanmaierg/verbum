@@ -46,12 +46,45 @@ export function apiBaseUrl(setting: string | undefined): Result<string, string> 
   return { ok: true, value: `${url.origin}${url.pathname.replace(/\/+$/, "")}` };
 }
 
+// Retries. A request that fails for a passing reason (no connection, no
+// answer in time, 429 Too Many Requests, 503 Service Unavailable) is sent
+// again, at most MAX_ATTEMPTS times in all. The wait before attempt n + 1 is
+// RETRY_BASE_DELAY_MS × 2^(n − 1), shortened by a random part of up to half
+// (jitter), so many clients do not come back at the same moment.
+// A Retry-After header on a 429 or 503 is obeyed: the wait is at least that
+// long. When the server asks for more than MAX_RETRY_AFTER_MS, verbum does
+// not wait and does not ask again: the caller gets the answer as it is.
+export const MAX_ATTEMPTS = 3;
+export const RETRY_BASE_DELAY_MS = 500;
+export const MAX_RETRY_AFTER_MS = 10_000;
+const RETRY_STATUSES = new Set([429, 503]);
+
+// retryAfterMs — the wait a Retry-After header asks for, in milliseconds:
+// a number of seconds or an HTTP date. undefined when there is no usable value.
+export function retryAfterMs(header: string | undefined, now: number): number | undefined {
+  if (header === undefined || header.trim() === "") return undefined;
+  const seconds = Number(header.trim());
+  if (Number.isFinite(seconds)) return seconds >= 0 ? Math.round(seconds * 1000) : undefined;
+  const date = Date.parse(header);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
+}
+
+// backoffMs — the wait before the attempt that follows attempt `attempt`
+// (1 for the first), with `random` in [0, 1).
+export function backoffMs(attempt: number, random: number): number {
+  const full = RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
+  return Math.round(full * (0.5 + random / 2));
+}
+
 export interface ApiClientOptions {
   // The value of VERBUM_API_BASE_URL, if any.
   readonly baseUrlSetting?: string | undefined;
   // For tests: one time limit for every request.
   readonly timeout?: Duration.Input;
   readonly maxResponseBytes?: number;
+  // For tests: how to wait, and the source of the jitter.
+  readonly sleep?: (ms: number) => Effect.Effect<void>;
+  readonly random?: () => number;
 }
 
 // What the adapter needs from a response: the status, and the parsed JSON
@@ -64,6 +97,15 @@ export interface ApiResponse {
 type NetworkError = typeof NetworkError.Type;
 const isNetworkError = Schema.is(NetworkError);
 const networkError = (message: string): NetworkError => NetworkError.make({ message });
+
+// A failed attempt: the error for the caller, and whether another attempt
+// can help (a connection problem or a timeout can pass; a response that is
+// too large or is not JSON will be the same next time).
+interface Failed {
+  readonly error: NetworkError;
+  readonly retryable: boolean;
+}
+const failed = (message: string, retryable: boolean): Failed => ({ error: networkError(message), retryable });
 
 // The body as text, read chunk by chunk: the read stops with an error as soon
 // as the body is larger than `limit`, so a huge response is never held.
@@ -95,25 +137,31 @@ export const makeApiClient = (options: ApiClientOptions = {}) =>
     const base = apiBaseUrl(options.baseUrlSetting);
     const limit = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
 
-    // get — one GET of `path` (it starts with "/") under the base URL, within
-    // `timeout` for the whole request, body included.
-    const get = (path: string, timeout: Duration.Input = REQUEST_TIMEOUT): Effect.Effect<ApiResponse, NetworkError> =>
+    const sleep = options.sleep ?? ((ms: number) => Effect.sleep(ms));
+    const random = options.random ?? Math.random;
+
+    // once — one GET of `url` within `timeout` (the whole request, body
+    // included), no retry. `retryAfter` is the wait a 429 or 503 response
+    // asks for.
+    const once = (
+      url: string,
+      timeout: Duration.Input,
+    ): Effect.Effect<ApiResponse & { readonly retryAfter?: number | undefined }, Failed> =>
       Effect.gen(function* () {
-        // A bad VERBUM_API_BASE_URL fails every request: verbum never falls
-        // back to another host than the one the user asked for.
-        if (!base.ok) return yield* Effect.fail(networkError(base.error));
         const res = yield* client
-          .get(`${base.value}${path}`, { headers: { "user-agent": USER_AGENT } })
-          .pipe(Effect.mapError((e) => networkError(e.message)));
-        if (res.status < 200 || res.status >= 300) return { status: res.status, json: undefined };
+          .get(url, { headers: { "user-agent": USER_AGENT } })
+          .pipe(Effect.mapError((e) => failed(e.message, true)));
+        if (res.status < 200 || res.status >= 300) {
+          return { status: res.status, json: undefined, retryAfter: retryAfterMs(res.headers["retry-after"], Date.now()) };
+        }
         const declared = Number(res.headers["content-length"]);
         if (Number.isFinite(declared) && declared > limit) {
-          return yield* Effect.fail(networkError(`the response is larger than ${limit} bytes`));
+          return yield* Effect.fail(failed(`the response is larger than ${limit} bytes`, false));
         }
-        const text = yield* readBody(res.stream, limit);
+        const text = yield* readBody(res.stream, limit).pipe(Effect.mapError((error) => ({ error, retryable: false })));
         const json = yield* Effect.try({
           try: () => JSON.parse(text) as unknown,
-          catch: () => networkError("the response is not JSON"),
+          catch: () => failed("the response is not JSON", false),
         });
         return { status: res.status, json };
       }).pipe(
@@ -122,9 +170,35 @@ export const makeApiClient = (options: ApiClientOptions = {}) =>
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
         Effect.timeoutOrElse({
           duration: options.timeout ?? timeout,
-          orElse: () => Effect.fail(networkError("the request timed out")),
+          orElse: () => Effect.fail(failed("the request timed out", true)),
         }),
       );
+
+    // attempt — attempt number `n` of `url`, then the next one when the
+    // outcome can pass and attempts are left.
+    const attempt = (url: string, timeout: Duration.Input, n: number): Effect.Effect<ApiResponse, NetworkError> =>
+      once(url, timeout).pipe(
+        Effect.matchEffect({
+          onFailure: ({ error, retryable }) =>
+            retryable && n < MAX_ATTEMPTS
+              ? Effect.andThen(sleep(backoffMs(n, random())), attempt(url, timeout, n + 1))
+              : Effect.fail(error),
+          onSuccess: ({ status, json, retryAfter }) => {
+            const answer: ApiResponse = { status, json };
+            if (!RETRY_STATUSES.has(status) || n >= MAX_ATTEMPTS) return Effect.succeed(answer);
+            if (retryAfter !== undefined && retryAfter > MAX_RETRY_AFTER_MS) return Effect.succeed(answer);
+            const wait = Math.max(backoffMs(n, random()), retryAfter ?? 0);
+            return Effect.andThen(sleep(wait), attempt(url, timeout, n + 1));
+          },
+        }),
+      );
+
+    // get — a GET of `path` (it starts with "/") under the base URL, with
+    // the retries above. Each attempt has `timeout` for the whole request.
+    const get = (path: string, timeout: Duration.Input = REQUEST_TIMEOUT): Effect.Effect<ApiResponse, NetworkError> =>
+      // A bad VERBUM_API_BASE_URL fails every request: verbum never falls
+      // back to another host than the one the user asked for.
+      base.ok ? attempt(`${base.value}${path}`, timeout, 1) : Effect.fail(networkError(base.error));
 
     return { get };
   });
