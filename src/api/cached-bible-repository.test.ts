@@ -1,6 +1,10 @@
 import { describe, it, expect } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { BunServices } from "@effect/platform-bun";
 import {
   CACHE_VERSION,
   ChapterCache,
@@ -54,7 +58,7 @@ const brokenStore = Layer.succeed(
     remove: () => Effect.void,
     clear: Effect.fail(new KeyValueStore.KeyValueStoreError({ message: "disk gone", method: "clear" })),
     size: Effect.succeed(0),
-    keys: Effect.succeed([]),
+    keys: Effect.fail(new KeyValueStore.KeyValueStoreError({ message: "disk gone", method: "keys" })),
   }),
 );
 
@@ -170,6 +174,39 @@ describe("ChapterCache", () => {
       }).pipe(Effect.provide(KeyValueStore.layerMemory)),
     );
     expect(result).toEqual({ size: 0, location: "/tmp/verbum-cache" });
+  });
+
+  // $VERBUM_CACHE_DIR can name a folder that other programs use too (~/.cache).
+  // `verbum cache clear` must remove only what verbum wrote there.
+  it("clear on disk removes only verbum's entries: other files, subfolders and the folder stay", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "verbum-cache-clear-"));
+    try {
+      const verbumEntries = [
+        key,
+        `v${CACHE_VERSION}-translations.json`,
+        "v1-KJV-GEN-1.json",
+        "v2-eng_kjv-PSA-119.json",
+        "v3-arb-vdv-JHN-3.json",
+      ];
+      for (const name of verbumEntries) writeFileSync(join(dir, name), "{}");
+      writeFileSync(join(dir, "other-program.json"), "keep");
+      writeFileSync(join(dir, "verbum-notes.txt"), "keep");
+      mkdirSync(join(dir, "notes"));
+      writeFileSync(join(dir, "notes", "important.txt"), "keep");
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const cache = yield* makeChapterCache(dir);
+          yield* cache.clear;
+        }).pipe(Effect.provide(KeyValueStore.layerFileSystem(dir)), Effect.provide(BunServices.layer)),
+      );
+
+      expect(existsSync(dir)).toBe(true);
+      expect(readdirSync(dir).sort()).toEqual(["notes", "other-program.json", "verbum-notes.txt"]);
+      expect(readFileSync(join(dir, "notes", "important.txt"), "utf8")).toBe("keep");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("clear fails with CacheError when the store cannot be cleared", async () => {

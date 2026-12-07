@@ -132,11 +132,22 @@ export class ChapterCache extends Context.Service<
   }
 >()("verbum/ChapterCache") {}
 
+// isCacheEntry — a name verbum writes into the cache folder: a chapter or the
+// translation list of any CACHE_VERSION (v<n>-<...>.json). The folder can be
+// one that other programs use too ($VERBUM_CACHE_DIR=~/.cache), so clearing
+// removes these names and nothing else. The store's own `clear` deletes the
+// whole folder.
+const CACHE_ENTRY = /^v[0-9]+-[A-Za-z0-9_-]+\.json$/;
+export const isCacheEntry = (name: string): boolean => CACHE_ENTRY.test(name);
+
 export const makeChapterCache = (location: string) =>
   Effect.gen(function* () {
     const store = yield* KeyValueStore.KeyValueStore;
     return {
       location,
-      clear: store.clear.pipe(Effect.mapError((e) => CacheError.make({ message: e.message }))),
+      clear: store.keys.pipe(
+        Effect.flatMap((keys) => Effect.forEach(keys.filter(isCacheEntry), (key) => store.remove(key), { discard: true })),
+        Effect.mapError((e) => CacheError.make({ message: e.message })),
+      ),
     };
   });
