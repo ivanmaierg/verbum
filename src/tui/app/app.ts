@@ -6,7 +6,14 @@
 import { Duration, Schema, Stream } from "effect";
 import { Subscription } from "effect/ui";
 import { OpenTui, OpenTuiCommand, OpenTuiSubscription } from "@effect/ui-opentui";
-import { initialReaderState, readerReducer, repaginated, type ReaderAction, type ReaderState } from "@/tui/reader/reader-reducer";
+import {
+  initialReaderState,
+  readerReducer,
+  repaginated,
+  selectedPaletteCommand,
+  type ReaderAction,
+  type ReaderState,
+} from "@/tui/reader/reader-reducer";
 import { paginateFor } from "@/tui/reader/reader-layout";
 import { AppMessage, DimmedPageSchema, ReaderStateSchema } from "@/tui/app/messages";
 import { Session } from "@/core/protocol";
@@ -143,6 +150,10 @@ export const App = OpenTui.component({
     PressedKeyOnWelcome: ($) => $.evolve({ screen: "reader" as const }),
     DispatchedReaderAction: ($, { action }) => {
       const prev = $.model.reader;
+      // Enter on the palette's Quit command: the app exits (the reducer cannot).
+      if (action.type === "QuerySubmitted" && selectedPaletteCommand(prev) === "quit") {
+        return $.run(OpenTuiCommand.quit());
+      }
       const paginate = paginateFor($.model.columns, $.model.rows);
       const next = withCurrentTranslation(prev, readerReducer(prev, action, paginate), $.model.translation);
       return $.evolve({

@@ -16,15 +16,15 @@ export type ScreenSize = { readonly columns: number; readonly rows: number };
 // other color is a token of the theme (theme.ts).
 export const TEXT = RGBA.defaultForeground();
 export const plain = { fg: TEXT, attributes: TextAttributes.NONE };
-// signalIf — the signal (ghost) color for what has the focus, plain otherwise.
-export const signalIf = (t: Theme, on: boolean) => (on ? t.signal : plain);
+// The terminal's own background. verbum paints no color of its own, but an
+// overlay must hide the page behind it: a cell with this background is
+// opaque, and the terminal shows its default background there.
+export const TERMINAL_BACKGROUND = RGBA.defaultBackground();
+export const opaque = { ...plain, bg: TERMINAL_BACKGROUND };
 
 export const text = (h: H) => h.text.style(plain);
 export const dimText = (h: H, t: Theme, s: string) => h.text.style(t.dim).children(s);
 export const blankRow = (h: H) => text(h).children(" ");
-
-// The input of the palette and of the picker: the terminal's text color.
-export const input = (h: H) => h.input.style({ textColor: TEXT, focusedTextColor: TEXT, cursorColor: TEXT });
 
 // backdrop — spaces in the terminal's default foreground behind the whole
 // screen. OpenTUI's empty cells carry a white rgb foreground, and a terminal

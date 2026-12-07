@@ -138,17 +138,25 @@ function tokenStyle(name: ThemeName, depth: ColorDepth, token: TokenName): Token
   }
 }
 
+// The selected row of a list: the signal color as its background, the text in
+// the color of the terminal's background (the mock's `.sel`). verbum does not
+// know that color, so it uses the background the theme was measured on: dark
+// for Fresco, light for Incunable. With 16 or 256 colors it is black or
+// white. Without colors it is the INVERSE attribute.
+function selectionStyle(name: ThemeName, depth: ColorDepth, signal: TokenStyle): Theme["selection"] {
+  if (depth === "none") return { fg: DEFAULT_FG, attributes: TextAttributes.INVERSE };
+  const ground = TESTED_BACKGROUNDS[name][0]!;
+  const fg =
+    depth === "truecolor" ? RGBA.fromHex(ground) : RGBA.fromIndex(name === "fresco" ? 0 : 15, ground);
+  return { fg, bg: signal.fg, attributes: TextAttributes.NONE };
+}
+
 function buildTheme(name: ThemeName, depth: ColorDepth): Theme {
   const tokens = Object.fromEntries(TOKEN_NAMES.map((t) => [t, tokenStyle(name, depth, t)])) as Record<
     TokenName,
     TokenStyle
   >;
-  const selection =
-    depth === "none"
-      ? { fg: DEFAULT_FG, attributes: TextAttributes.INVERSE }
-      : // The terminal's background color is not known, so the selected row
-        // swaps the signal color into the background with INVERSE.
-        { fg: tokens.signal.fg, attributes: TextAttributes.INVERSE };
+  const selection = selectionStyle(name, depth, tokens.signal);
   return {
     name,
     depth,
@@ -169,6 +177,25 @@ export function themeFor(name: ThemeName, depth: ColorDepth): Theme {
   const theme = buildTheme(name, depth);
   built.set(key, theme);
   return theme;
+}
+
+const dimmedOf = new WeakMap<Theme, Theme>();
+
+// dimmedTheme — the same theme with every token replaced by dim: the look of
+// the page behind an overlay.
+export function dimmedTheme(theme: Theme): Theme {
+  const cached = dimmedOf.get(theme);
+  if (cached !== undefined) return cached;
+  const dim = theme.dim;
+  const dimmed: Theme = {
+    ...theme,
+    ...(Object.fromEntries(TOKEN_NAMES.map((token) => [token, dim])) as Record<TokenName, TokenStyle>),
+    text: dim,
+    verseNumber: dim,
+    selection: dim,
+  };
+  dimmedOf.set(theme, dimmed);
+  return dimmed;
 }
 
 // themeNameFor — Fresco for a dark terminal, Incunable for a light one.

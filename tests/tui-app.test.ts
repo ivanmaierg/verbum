@@ -51,6 +51,13 @@ const frameWith = (app: Effect.Success<ReturnType<typeof mountApp>>, text: strin
     throw new Error(`timed out waiting for "${text}" in the frame:\n${last}`);
   });
 
+// The rows of an overlay's list: the frame rows between its two inner rules.
+const overlayListRows = (frame: string) => {
+  const framed = frame.split("\n").filter((l) => l.includes("║"));
+  const rules = framed.flatMap((l, i) => (l.includes("║  ──") ? [i] : []));
+  return framed.slice((rules[0] ?? -1) + 1, rules[1] ?? framed.length);
+};
+
 describe("TUI app (OpenTUI test renderer)", () => {
   it("shows the welcome screen first", async () => {
     const frame = await runApp((app) => app.render);
@@ -61,10 +68,10 @@ describe("TUI app (OpenTUI test renderer)", () => {
     const frame = await runApp((app) =>
       Effect.gen(function* () {
         yield* app.pressKey("x");
-        return yield* frameWith(app, "Type a reference");
+        return yield* frameWith(app, "INDEX");
       }),
     );
-    expect(frame).toContain("Type a reference, press Enter");
+    expect(frame).toContain("type a reference, then Enter");
   });
 
   it("typing 'john 3' + Enter loads the chapter", async () => {
@@ -105,7 +112,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
     const widths = await runApp((app) =>
       Effect.gen(function* () {
         yield* app.pressKey("x");
-        const wide = yield* frameWith(app, "Type a reference");
+        const wide = yield* frameWith(app, "INDEX");
         yield* app.resize(60, 30);
         yield* app.settle;
         const narrow = yield* app.render;
@@ -173,22 +180,23 @@ describe("TUI app (OpenTUI test renderer)", () => {
         yield* app.pressEnter;
         yield* frameWith(app, "Nicodemus");
         yield* app.pressKey("t");
-        const opened = yield* frameWith(app, "★ World English Bible");
+        const opened = yield* frameWith(app, "★ ENGWEBP");
         yield* app.pressKey("\t");
         yield* app.settle;
         const unstarred = yield* app.render;
         const afterRemove = yield* savedAfter(store, 0);
         yield* app.pressKey("\t");
-        const restarred = yield* frameWith(app, "★ World English Bible");
+        const restarred = yield* frameWith(app, "★ ENGWEBP");
         const afterAdd = yield* savedAfter(store, 1);
         return { opened, unstarred, restarred, afterRemove, afterAdd };
       }).pipe(Effect.scoped, Effect.provide(layer)),
     );
-    // The first picker row is the saved favorite, highlighted, with its star.
-    const firstRow = result.opened.split("\n").find((l) => l.includes("☞"));
-    expect(firstRow).toContain("☞ ★ World English Bible");
-    expect(result.opened).toContain("Tab ★ favorite");
-    expect(result.unstarred).not.toContain("★ World English Bible");
+    // The first picker row is the saved favorite, with its star.
+    const firstRow = overlayListRows(result.opened)[0];
+    expect(firstRow).toContain("★ ENGWEBP");
+    expect(firstRow).toContain("World English Bible");
+    expect(result.opened).toContain("⇥ favorite");
+    expect(result.unstarred).not.toContain("★ ENGWEBP");
     expect(result.afterRemove).toEqual([]);
     expect(result.afterAdd).toEqual(["ENGWEBP"]);
   });
@@ -244,8 +252,10 @@ describe("TUI app (OpenTUI test renderer)", () => {
         }).pipe(Effect.scoped, Effect.provide(layer));
       }),
     );
-    const highlighted = result.frame.split("\n").find((l) => l.includes("☞"));
-    expect(highlighted).not.toContain("★"); // the screen: not a favorite
+    // The first row was toggled twice: it is the translation being read.
+    const toggled = overlayListRows(result.frame)[0];
+    expect(toggled).toContain("(current)");
+    expect(toggled).not.toContain("★"); // the screen: not a favorite
     expect(result.saved).toEqual([]); // the store agrees
   });
 

@@ -1,19 +1,20 @@
 // Why: the reader screen. The page sits between two lines of chrome: the
 // frieze above (where you are: Latin book name, Roman chapter, genre,
 // translation) and the HUD below (the live state: position, translation
-// code, cache tier, key hints). The verse text is never decorated.
+// code, cache tier, key hints). The verse text is never decorated. The
+// palette and the pickers open over the page, which is then dimmed.
 
 import { SPINNER_FRAMES } from "@/cli/loading";
 import type { Verse } from "@/domain/passage";
-import type { ReaderState, TranslationPickerSubState } from "@/tui/reader/reader-reducer";
-import { CONTINUATION_INDENT, GRID_COLUMNS, hintsFor, numberGridRows, pageWidthFor, wordWrap } from "@/tui/reader/reader-text";
-import { bodyRowsFor, displayWidth, fitWidth, pageEndFrom, windowStart, wrapWidthFor } from "@/tui/reader/reader-layout";
-import { AppMessage } from "@/tui/app/messages";
+import type { ReaderState } from "@/tui/reader/reader-reducer";
+import { CONTINUATION_INDENT, hintsFor, pageWidthFor, wordWrap } from "@/tui/reader/reader-text";
+import { bodyRowsFor, displayWidth, pageEndFrom, wrapWidthFor } from "@/tui/reader/reader-layout";
 import type { CurrentTranslation, DimmedPage } from "@/tui/app/session";
 import { friezeLayout, friezeTitle, hudLayout, positionCode, tierOf, type Glyphs } from "@/tui/chrome/chrome";
 import { genreOf, spacedCapitals } from "@/tui/chrome/latin";
-import type { Theme, TokenStyle } from "@/tui/theme/theme";
-import { blankRow, dimText, input, plain, signalIf, text, type H, type ScreenSize } from "@/tui/app/view-kit";
+import { dimmedTheme, type Theme, type TokenStyle } from "@/tui/theme/theme";
+import { blankRow, dimText, plain, text, type H, type ScreenSize } from "@/tui/app/view-kit";
+import { paletteOverlay, translationsOverlay, versePickerOverlay } from "@/tui/app/overlay-view";
 
 // What the reader view draws with: the theme's colors and the glyph set.
 export interface Look {
@@ -21,123 +22,9 @@ export interface Look {
   readonly glyphs: Glyphs;
 }
 
-// ─── Pickers ──────────────────────────────────────────────────────────────────
-
-// numberGrid — the chapter or verse picker. When the grid has more rows than
-// `capacity`, it shows the rows around the selection.
-const numberGrid = (h: H, look: Look, items: readonly number[], selectedIndex: number, capacity: number) => {
-  const colWidth = String(items[items.length - 1] ?? 0).length + 1;
-  const rows = numberGridRows(items);
-  const first = windowStart(Math.floor(Math.max(selectedIndex, 0) / GRID_COLUMNS), rows.length, capacity);
-  return h.box.style({ flexDirection: "column", marginTop: 1, marginLeft: 2 }).children(
-    ...rows.slice(first, first + Math.max(1, capacity)).map((row, i) =>
-      text(h).children(
-        ...row.map((num, colIdx) => {
-          const selected = (first + i) * GRID_COLUMNS + colIdx === selectedIndex;
-          const label = String(num).padEnd(colWidth);
-          return h.span
-            .style(signalIf(look.theme, selected))
-            .children(selected ? `${look.glyphs.manicule}${label}` : ` ${label}`);
-        }),
-      ),
-    ),
-  );
-};
-
-const paletteBody = (h: H, look: Look, state: Extract<ReaderState, { kind: "awaiting" }>, innerRows: number) => {
-  const t = look.theme;
-  return h.box.style({ flexDirection: "column", paddingTop: 1 }).children(
-    dimText(h, t, "  Type a reference, press Enter"),
-    blankRow(h),
-    h.box.style({ width: 50, marginLeft: 2 }).children(
-      input(h)
-        .value(state.query)
-        .focused(true)
-        .on("input", ({ value }) =>
-          AppMessage.DispatchedReaderAction({ action: { type: "QueryTyped", query: value } }),
-        )
-        .on("enter", AppMessage.DispatchedReaderAction({ action: { type: "QuerySubmitted" } })),
-    ),
-    state.parseError !== null &&
-      text(h).children(h.span.style(t.amber).children(`  ${look.glyphs.warning}`), ` couldn't parse "${state.query}"`),
-    state.phase === "chapter"
-      ? // Above the grid: the top margin, the hint, a blank row, the input and the grid's margin.
-        numberGrid(h, look, state.chapters, state.selectedIndex, innerRows - 5 - (state.parseError !== null ? 1 : 0))
-      : state.suggestions.length > 0 &&
-          h.box.style({ flexDirection: "column", marginTop: 1, marginLeft: 2 }).children(
-            ...state.suggestions.map((s, i) => {
-              const selected = i === state.selectedIndex;
-              return text(h).children(
-                h.span.style(signalIf(t, selected)).children(selected ? `${look.glyphs.manicule} ` : "  "),
-                h.span.style(signalIf(t, selected)).children(s.displayName),
-                "  ",
-                h.span.style(t.dim).children(s.canonical),
-              );
-            }),
-          ),
-  );
-};
-
-// pickerColumns — the name and language columns of a picker row that is
-// `inner` columns wide: marker and star (4), the name, a gap (2), the language.
-export function pickerColumns(inner: number): { readonly name: number; readonly language: number } {
-  const free = Math.max(0, inner - 4 - 2);
-  const language = Math.min(20, Math.max(8, Math.floor(free * 0.3)));
-  return { name: Math.max(0, free - language), language };
-}
-
-// The translation picker (port of PR #16): a filter input and the matching
-// translations. It shows the rows around the selection, and every row is
-// padded and cut by display width, so a name in any script keeps its columns
-// (defect A5).
-const translationPicker = (
-  h: H,
-  look: Look,
-  picker: TranslationPickerSubState,
-  currentId: string,
-  inner: number,
-  innerRows: number,
-) => {
-  const t = look.theme;
-  if (picker.status === "loading") return dimText(h, t, "  Loading translations…");
-  if (picker.status === "error") {
-    return text(h).children(
-      h.span.style(t.amber).children(`  ${look.glyphs.warning}`),
-      " could not load translations — Esc to dismiss",
-    );
-  }
-  // The row starts after a 2-column margin and stops 2 columns before the edge.
-  const columns = pickerColumns(inner - 4);
-  // Above the list: the input and its margin.
-  const capacity = Math.max(1, innerRows - 3);
-  const first = windowStart(picker.selectedIndex, picker.visibleItems.length, capacity);
-  return h.box.style({ flexDirection: "column" }).children(
-    h.box.style({ width: Math.min(50, Math.max(10, inner - 4)), marginLeft: 2, marginTop: 1 }).children(
-      input(h)
-        .value(picker.query)
-        .focused(true)
-        .on("input", ({ value }) =>
-          AppMessage.DispatchedReaderAction({ action: { type: "TranslationPickerQueryTyped", query: value } }),
-        )
-        .on("enter", AppMessage.DispatchedReaderAction({ action: { type: "TranslationPickerAccepted" } })),
-    ),
-    h.box.style({ flexDirection: "column", marginLeft: 2 }).children(
-      ...picker.visibleItems.slice(first, first + capacity).map((item, i) => {
-        const selected = first + i === picker.selectedIndex;
-        // Favorites come first (the reducer orders them) and carry a gold star.
-        const favorite = picker.favorites.includes(item.id);
-        const name = item.id === currentId ? `${item.name} (current)` : item.name;
-        return text(h).children(
-          h.span.style(signalIf(t, selected)).children(selected ? `${look.glyphs.manicule} ` : "  "),
-          h.span.style(t.gold).children(favorite ? `${look.glyphs.star} ` : "  "),
-          h.span.style(signalIf(t, selected)).children(fitWidth(name, columns.name)),
-          "  ",
-          h.span.style(t.dim).children(fitWidth(item.languageEnglishName, columns.language)),
-        );
-      }),
-    ),
-  );
-};
+// The state whose page the chrome describes: the view behind the palette
+// when there is one, the state itself otherwise.
+type PageState = ReaderState;
 
 // ─── The page ─────────────────────────────────────────────────────────────────
 
@@ -153,8 +40,9 @@ const loadedBody = (
   cursorIndex: number,
   pageStartIndex: number,
   wrapWidth: number,
-  // dimmed: the page is the previous chapter, kept on screen while the next
-  // one loads (Ivan, 2026-12-06): everything in the dim token, no cursor.
+  // dimmed: the page is behind an overlay, or it is the previous chapter kept
+  // on screen while the next one loads (Ivan, 2026-12-06): everything in the
+  // dim token, no cursor.
   dimmed = false,
 ) => {
   const t = look.theme;
@@ -181,29 +69,29 @@ const loadedBody = (
   );
 };
 
-const readerBody = (
+const pageBody = (
   h: H,
   look: Look,
-  state: ReaderState,
+  state: PageState,
   frame: number,
   size: ScreenSize,
-  dimmed: DimmedPage | null,
+  dimmedPage: DimmedPage | null,
+  // behind: an overlay is open over the page.
+  behind: boolean,
 ) => {
   const t = look.theme;
-  const pageWidth = pageWidthFor(size.columns);
-  const wrapWidth = wrapWidthFor(pageWidth);
+  const wrapWidth = wrapWidthFor(pageWidthFor(size.columns));
   const bodyRows = bodyRowsFor(size.rows);
-  // The rows between the frieze and the HUD: the verse rows and the blank
-  // row above them.
-  const innerRows = bodyRows + 1;
   const page = (verses: readonly Verse[], start: number) =>
     verses.slice(start, pageEndFrom(verses, start, wrapWidth, bodyRows));
+  const messageStyle = behind ? t.dim : plain;
   switch (state.kind) {
     case "awaiting":
-      return paletteBody(h, look, state, innerRows);
+      // The palette with nothing behind it (first run): an empty page.
+      return h.box.style({ paddingTop: 1 }).children(blankRow(h));
     case "loading":
-      if (dimmed !== null) {
-        const { passage, cursorIndex, pageStartIndex } = dimmed;
+      if (dimmedPage !== null) {
+        const { passage, cursorIndex, pageStartIndex } = dimmedPage;
         return loadedBody(h, look, page(passage.verses, pageStartIndex), cursorIndex, pageStartIndex, wrapWidth, true);
       }
       return h.box
@@ -215,25 +103,23 @@ const readerBody = (
         .children(
           text(h).children(
             h.span.style(t.amber).children(`  ${look.glyphs.warning}`),
-            state.reason._tag === "ChapterNotFound" ? " last chapter reached" : " could not load — network unreachable",
+            h.span
+              .style(messageStyle)
+              .children(
+                state.reason._tag === "ChapterNotFound" ? " last chapter reached" : " could not load — network unreachable",
+              ),
           ),
         );
-    case "loaded": {
-      const { passage, cursorIndex, pageStartIndex, versePicker } = state;
-      if (state.translationPicker !== null) {
-        return translationPicker(h, look, state.translationPicker, state.translationId, pageWidth, innerRows);
-      }
-      if (versePicker !== null) {
-        return numberGrid(
-          h,
-          look,
-          Array.from({ length: passage.verses.length }, (_, i) => i + 1),
-          versePicker.selectedIndex,
-          innerRows - 1,
-        );
-      }
-      return loadedBody(h, look, page(passage.verses, pageStartIndex), cursorIndex, pageStartIndex, wrapWidth);
-    }
+    case "loaded":
+      return loadedBody(
+        h,
+        look,
+        page(state.passage.verses, state.pageStartIndex),
+        state.cursorIndex,
+        state.pageStartIndex,
+        wrapWidth,
+        behind,
+      );
   }
 };
 
@@ -242,9 +128,9 @@ const readerBody = (
 const rule = (h: H, t: Theme, glyph: string, width: number) => h.text.style(t.stone).children(glyph.repeat(width));
 
 // The frieze: the Latin title in gold, the genre in spaced stone capitals,
-// the translation name in lapis. The palette has no chapter: it shows the
-// wordmark's name.
-const frieze = (h: H, t: Theme, state: ReaderState, translation: CurrentTranslation, width: number) => {
+// the translation name in lapis. A palette with no chapter behind it shows
+// the wordmark's name.
+const frieze = (h: H, t: Theme, state: PageState, translation: CurrentTranslation, width: number) => {
   const hasChapter = state.kind !== "awaiting";
   const title = hasChapter ? friezeTitle(state.ref.book, state.ref.chapter) : "VERBVM";
   const genre = hasChapter ? spacedCapitals(genreOf(state.ref.book) ?? "") : "";
@@ -264,7 +150,7 @@ type Segment = readonly [style: TokenStyle | typeof plain, value: string];
 
 // The HUD's state segments: the position in the signal color, the translation
 // code in lapis, the cache tier. The network tier and an error are amber.
-const hudState = (look: Look, state: ReaderState, translation: CurrentTranslation): Segment[] => {
+const hudState = (look: Look, state: PageState, translation: CurrentTranslation): Segment[] => {
   const t = look.theme;
   const bar: Segment = [t.dim, " │ "];
   switch (state.kind) {
@@ -284,7 +170,7 @@ const hudState = (look: Look, state: ReaderState, translation: CurrentTranslatio
         bar,
         [t.lapis, state.translationId],
         bar,
-        [t.amber, state.reason._tag === "ChapterNotFound" ? `${look.glyphs.network} net  not found` : `${look.glyphs.network} net  unreachable`],
+        [t.amber, `${look.glyphs.network} net  ${state.reason._tag === "ChapterNotFound" ? "not found" : "unreachable"}`],
       ];
     case "loaded": {
       const verse = state.passage.verses[state.cursorIndex]?.number ?? state.ref.verses.start;
@@ -301,7 +187,7 @@ const hudState = (look: Look, state: ReaderState, translation: CurrentTranslatio
   }
 };
 
-const hud = (h: H, look: Look, state: ReaderState, translation: CurrentTranslation, width: number) => {
+const hud = (h: H, look: Look, state: PageState, translation: CurrentTranslation, width: number) => {
   const segments = hudState(look, state, translation);
   const leftWidth = 1 + segments.reduce((n, [, value]) => n + displayWidth(value), 0);
   const layout = hudLayout({ leftWidth, hints: hintsFor(state, look.glyphs), width });
@@ -313,8 +199,21 @@ const hud = (h: H, look: Look, state: ReaderState, translation: CurrentTranslati
   );
 };
 
+// overlayFor — the overlay a state opens, or nothing: the palette (INDEX),
+// the translation picker (TRANSLATIONES), or the verse grid.
+const overlayFor = (h: H, look: Look, size: ScreenSize, state: ReaderState) => {
+  if (state.kind === "awaiting") return paletteOverlay(h, look, size, state);
+  if (state.kind !== "loaded") return [];
+  if (state.translationPicker !== null) {
+    return translationsOverlay(h, look, size, state.translationPicker, state.translationId);
+  }
+  if (state.versePicker !== null) return versePickerOverlay(h, look, size, state, state.versePicker.selectedIndex);
+  return [];
+};
+
 // The page is at most 76 columns, centred. It fills the terminal height, so
-// the HUD is always the last row (defect A2).
+// the HUD is always the last row (defect A2). When an overlay is open, the
+// whole page (frieze, verses, HUD) is dimmed behind it.
 export function readerView(
   h: H,
   look: Look,
@@ -322,20 +221,32 @@ export function readerView(
   translation: CurrentTranslation,
   frame: number,
   size: ScreenSize,
-  dimmed: DimmedPage | null = null,
+  dimmedPage: DimmedPage | null = null,
 ) {
-  const t = look.theme;
+  const overlay = overlayFor(h, look, size, state);
+  const behind = overlay.length > 0;
+  // The page under the palette is the view it opened over, if there is one;
+  // under a picker it is the chapter itself, without its picker.
+  const pageState: PageState =
+    state.kind === "awaiting" && state.returnTo !== undefined
+      ? state.returnTo
+      : state.kind === "loaded"
+        ? { ...state, versePicker: null, translationPicker: null }
+        : state;
+  const pageLook: Look = behind ? { ...look, theme: dimmedTheme(look.theme) } : look;
+  const t = pageLook.theme;
   const pageWidth = pageWidthFor(size.columns);
   return h.box.style({ flexDirection: "column", alignItems: "center", flexGrow: 1 }).children(
     h.box.style({ flexDirection: "column", width: pageWidth, flexGrow: 1 }).children(
       rule(h, t, "═", pageWidth),
-      frieze(h, t, state, translation, pageWidth),
+      frieze(h, t, pageState, translation, pageWidth),
       rule(h, t, "─", pageWidth),
       h.box
         .style({ flexDirection: "column", flexGrow: 1, overflow: "hidden" })
-        .children(readerBody(h, look, state, frame, size, dimmed)),
+        .children(pageBody(h, pageLook, pageState, frame, size, dimmedPage, behind)),
       rule(h, t, "─", pageWidth),
-      hud(h, look, state, translation, pageWidth),
+      hud(h, pageLook, pageState, translation, pageWidth),
     ),
+    ...overlay,
   );
 }
