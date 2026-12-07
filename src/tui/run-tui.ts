@@ -26,7 +26,7 @@ export const debugLogLayer = (file: string | undefined): Layer.Layer<never> =>
         Logger.layer([
           Logger.make(({ date, logLevel, message }) => {
             try {
-              appendFileSync(file, `${date.toISOString()} ${logLevel} ${JSON.stringify(message)}\n`);
+              appendFileSync(file, `${date.toISOString()} ${logLevel} ${JSON.stringify(message)}\n`, { mode: 0o600 });
             } catch {
               // A debug log that cannot be written is not worth stopping the app.
             }

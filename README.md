@@ -26,7 +26,7 @@ verbum cache clear                # delete the cached chapters (only the files v
 verbum --help                     # usage; --version, --completions zsh, …
 ```
 
-Chapters are cached on disk after the first read (the platform cache directory, or `$VERBUM_CACHE_DIR`), so repeat reads work offline.
+Chapters are cached on disk after the first read (the platform cache directory, or `$VERBUM_CACHE_DIR`), so repeat reads work offline. What verbum creates is private to your user: the cache and config folders (0700), the preferences file and the debug log of `$VERBUM_DEBUG_LOG` (0600). A folder or file that already exists keeps its mode.
 
 verbum reads the [Free Use Bible API](https://bible.helloao.org/docs/) (`https://bible.helloao.org/api`). To use another copy of that API (a mirror or a caching proxy), set `VERBUM_API_BASE_URL` to its base URL. Only an `https` URL without credentials, query or fragment is accepted; with any other value verbum sends no request and reports the problem. Every request has a `User-Agent` of the form `verbum/<version> (+<project URL>)`, a time limit of 15 seconds (60 for the translation list) and a response limit of 8 MB, and does not follow redirects.
 

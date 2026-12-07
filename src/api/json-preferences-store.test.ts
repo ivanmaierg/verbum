@@ -214,6 +214,13 @@ describe("JSON preferences store (ADR 0008)", () => {
     expect(readdirSync(dotfiles)).toEqual(["verbum-preferences.json"]);
   });
 
+  it("a new preferences file is private: the file 0600, a folder it creates 0700", async () => {
+    const dir = join(root, "private", "verbum");
+    await withStore(dir, (store) => store.saveSession(session));
+    expect(statSync(join(dir, PREFERENCES_FILE)).mode & 0o777).toBe(0o600);
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  });
+
   it("a save keeps the file's permission bits", async () => {
     const dir = join(root, "mode");
     await withStore(dir, (store) => store.saveSession(session));

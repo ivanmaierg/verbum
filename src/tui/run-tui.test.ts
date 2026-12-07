@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { Effect } from "effect";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { debugLogLayer, motionFor, terminalProblem, waitsForThemeMode, widthMethodOverride } from "@/tui/run-tui";
@@ -222,6 +222,17 @@ describe("debugLogLayer", () => {
       expect(lines[0]).toContain("Debug");
       expect(lines[0]).toContain("favorite not saved");
       expect(lines[0]).toContain("PreferencesError");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a new debug log is private (0600)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "verbum-debug-log-"));
+    try {
+      const file = join(dir, "debug.log");
+      await run(file);
+      expect(statSync(file).mode & 0o777).toBe(0o600);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
