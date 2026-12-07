@@ -5,7 +5,7 @@ A real verbum in the browser. The visitor starts a session; a route handler crea
 - Security: [`docs/demo-security.md`](../docs/demo-security.md) (the threat model and the status of every requirement).
 - Look: [`DESIGN.md`](DESIGN.md).
 
-**Status: Part 1.** The site builds and runs locally. Nothing exists on Vercel yet.
+**Status:** the site builds and runs locally. Nothing is deployed yet.
 
 ## The folders
 
@@ -50,40 +50,46 @@ Every setting is an environment variable of the Vercel project. The repository h
 
 | Variable | What | Who sets it |
 |---|---|---|
-| `DEMO_SECRET` | the server secret: the key of the address hash and of the proxy's internal header. 32 characters or more. | Ivan, once |
+| `DEMO_SECRET` | the server secret: the key of the address hash and of the proxy's internal header. 32 characters or more. | you, once (step 4 below) |
 | `DEMO_SNAPSHOT_ID` | the sandbox snapshot with verbum | printed by `sandbox/build-snapshot.ts` |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | the limit store | the Upstash Redis integration |
 | `VERCEL_OIDC_TOKEN` and the `VERCEL_*` variables | the credential for Vercel Sandbox, the deployment's host | Vercel |
 
 When a setting is missing, the route handlers answer 503. The demo is closed, never half open.
 
-## Part 2: what Ivan runs
 
-These steps create resources on Ivan's personal Vercel account (Hobby). **Do not run them before Ivan says so.**
+## Deploy your own copy
+
+These steps create resources on your Vercel account: a project, a Redis store and sandboxes. The account must have Vercel Sandbox. Read your plan's quota first: the site caps (5 sessions at once, 30 a day) are in `server/config.ts`; lower them if your quota is smaller.
 
 ```sh
-# 1. Install the CLI and sign in (opens the browser).
-npm install --global vercel
-vercel login
+# 1. Sign in to Vercel (opens the browser).
+bunx vercel login
 
-# 2. Link the folder demo/ as its own project. Answer: personal account, a new project, name verbum-demo.
+# 2. Link the folder demo/ as a new project.
 cd demo
-vercel link
+bunx vercel link
 
-# 3. In the Vercel dashboard, for the project verbum-demo:
+# 3. In the Vercel dashboard, for the new project:
 #    - Settings > General > Root Directory: demo
 #      (the build command comes from demo/vercel.json: the two-pass build with the policy check)
-#    - Storage > Create > Upstash for Redis (free plan), connect it to the project (all environments).
-#    - Sandbox must be available for the account.
+#    - Storage > Create > Upstash for Redis, connected to the project (all environments).
 
 # 4. The server secret (the value is not printed).
-openssl rand -base64 48 | vercel env add DEMO_SECRET preview
-openssl rand -base64 48 | vercel env add DEMO_SECRET production
+openssl rand -base64 48 | bunx vercel env add DEMO_SECRET preview
+openssl rand -base64 48 | bunx vercel env add DEMO_SECRET production
 
 # 5. Pull the environment for the snapshot build (it holds the OIDC token; the file is git-ignored).
-vercel env pull .env.local
+bunx vercel env pull .env.local
+
+# 6. Build the sandbox snapshot. It prints DEMO_SNAPSHOT_ID=<id>; add that value to the project.
+bun run sandbox/build-snapshot.ts
+bunx vercel env add DEMO_SNAPSHOT_ID preview
+bunx vercel env add DEMO_SNAPSHOT_ID production
+
+# 7. Deploy a preview, try it, then deploy to production.
+bunx vercel deploy
+bunx vercel deploy --prod
 ```
 
-Then tell the agent that the account is ready. The agent verifies the open points on a real sandbox, builds the snapshot (`bun run sandbox/build-snapshot.ts`), sets `DEMO_SNAPSHOT_ID`, and deploys a **preview** only (`vercel deploy`). Production comes after Ivan's word.
-
-One decision for Ivan, explained in the threat model (open point 10): a preview on Hobby asks for a Vercel login, and a sandbox cannot log in. With the protection on, a preview session can read the seeded translation only.
+A preview with Vercel Authentication on asks for a login, and a sandbox cannot log in. On such a preview the Bible API proxy is not reachable from the sandbox, so a session can read only the translation in the snapshot. To try the proxy on a preview, turn the protection off for the project, or try it on production.

@@ -4,7 +4,7 @@ The demo is a small site on Vercel. A visitor opens it, starts a session, and ge
 
 This document says what can go wrong, what the design does about it, and how each requirement is checked. The code is in [`demo/`](../demo/). The security fixes in verbum itself are in `src/`.
 
-**Status on 2026-12-07: Part 1 is done. Nothing runs on Vercel yet.** No Vercel project, sandbox, token or deployment exists. Every check below ran on a laptop: unit tests, and one local run with the bridge as a local process. The points that need a real sandbox are listed in [Open points for Part 2](#open-points-for-part-2).
+**Status on 2026-12-07: nothing runs on Vercel yet.** No Vercel project, sandbox, token or deployment exists. The tests and the recorded checks ran on a laptop: unit tests, and one local run with the bridge as a local process.
 
 ## What runs where
 
@@ -31,7 +31,7 @@ A full static export (`output: 'export'`) is not possible with these two handler
 | Asset | Why it matters |
 |---|---|
 | The visitor's browser | A terminal stream can carry control sequences. The page must not let one act on the browser. |
-| Ivan's Vercel account (Hobby) | Quota: 5 h active CPU, 420 GB-hours of memory, 5,000 sandbox creations and 20 GB of transfer per month, 10 sandboxes at once. When the quota is used up, creation pauses; nothing is charged. |
+| The Vercel account that runs the demo | Its monthly quota of CPU, memory, sandbox creations and transfer bounds what the demo can cost. When the quota is used up, creation pauses; nothing is charged. |
 | The Vercel credential and the server secret | They can create sandboxes and read the limit store. |
 | Other people on the internet | A sandbox with open egress is a free machine for scans and abuse. |
 | The Bible API (bible.helloao.org) | A free service that belongs to AO Lab. The demo must not load it. |
@@ -60,7 +60,7 @@ Out of scope: an escape from the Firecracker microVM, and an attack on Vercel it
 
 ## Requirements and status
 
-Legend: **Tested** = an automated test in the repository. **Checked** = a recorded manual check in Part 1. **Part 2** = needs a real sandbox or deployment.
+Legend: **Tested** = an automated test in the repository. **Checked** = a recorded manual check. **At deploy** = checked on a real sandbox or deployment, when the demo is deployed.
 
 ### The visitor only gets verbum
 
@@ -70,7 +70,7 @@ Legend: **Tested** = an automated test in the repository. **Checked** = a record
 | No shell on quit. | When the program ends, the socket closes, the bridge stops listening and exits. Nothing is started again. | Tested ("when the program quits…"). Checked: after `q` in the browser, no bridge and no verbum process was left. |
 | No shell on a crash. | The same path as quit. | Tested ("when the program crashes…"). |
 | No shell through any key. | Ctrl+C, Ctrl+Z, Ctrl+D and Ctrl+\ reach the program as bytes; the terminal is in raw mode and has no shell as parent. | Tested ("control keys are bytes…"). Checked in the browser: after Ctrl+Z and Ctrl+D, the process tree under the bridge was `bridge → verbum`, with 0 shells. |
-| verbum runs as an unprivileged user. | The snapshot has a user `demo` with no sudo. The session function starts the bridge with `sandbox.asUser("demo")`. The binaries belong to root. | Part 2. |
+| verbum runs as an unprivileged user. | The snapshot has a user `demo` with no sudo. The session function starts the bridge with `sandbox.asUser("demo")`. The binaries belong to root. | At deploy. |
 | verbum cannot start a process. | No process API in `src/`. | Tested: `src/core/reach.test.ts`. |
 | verbum cannot open a chosen file path. | Only the cache, the preferences and the debug log (named by an environment variable) touch the file system. The TUI takes no path from the reader. | Tested: `src/core/reach.test.ts`. |
 | verbum cannot follow a chosen URL. | One place sends requests: the API client, to the configured base URL, with redirects refused. | Tested: `src/core/reach.test.ts`, `src/api/api-client.test.ts`. |
@@ -80,28 +80,28 @@ Legend: **Tested** = an automated test in the repository. **Checked** = a record
 
 | Requirement | How | Status |
 |---|---|---|
-| Egress is denied, except one host. | `networkPolicy: { allow: [<our own host>] }`. The one host is **the demo's own domain** (the proxy), not the Bible API. No other domain, no IP range. | Tested: the session function passes only its own host (`demo/tests/session.test.ts`). The firewall itself: Part 2. |
+| Egress is denied, except one host. | `networkPolicy: { allow: [<our own host>] }`. The one host is **the demo's own domain** (the proxy), not the Bible API. No other domain, no IP range. | Tested: the session function passes only its own host (`demo/tests/session.test.ts`). The firewall itself: at deploy. |
 | No secret and no token enters the sandbox. | The sandbox environment: the SHA-256 of the session credential, the allowed origin, the proxy URL with the session key, paths. | Tested: "the sandbox gets only its SHA-256", and the list of spec fields. |
-| Hard time limit of 10 minutes. | `timeout: 600000` on the sandbox (the platform stops it), `timeoutMs` on the bridge command, and the bridge's own timer. | Tested: the bridge timer ("at the time limit…"). The platform limit: Part 2. |
+| Hard time limit of 10 minutes. | `timeout: 600000` on the sandbox (the platform stops it), `timeoutMs` on the bridge command, and the bridge's own timer. | Tested: the bridge timer ("at the time limit…"). The platform limit: at deploy. |
 | A start that fails does not leave a sandbox or a held place. | If the sandbox does not start, or the session records cannot be written, the sandbox is stopped and the places of a running session are free again. The attempt still counts in the day, so a broken snapshot cannot be retried without limit. If a stop fails and the sandbox may still run, the session keeps its place until its time limit; a sandbox that is already gone counts as stopped. | Tested: `demo/tests/session.test.ts`, `demo/tests/limits.test.ts`. |
-| The sandbox stops on quit and on disconnect. | The bridge exits on both. The page then calls `/api/session-end`, which stops and deletes the sandbox. `sendBeacon` covers a closed tab. The time limit is the backstop. | Tested: bridge exit on quit and disconnect; `/api/session-end` stops the sandbox. Part 2: whether a sandbox can also stop itself when the bridge exits. |
+| The sandbox stops on quit and on disconnect. | The bridge exits on both. The page then calls `/api/session-end`, which stops and deletes the sandbox. `sendBeacon` covers a closed tab. The time limit is the backstop. | Tested: bridge exit on quit and disconnect; `/api/session-end` stops the sandbox. Stopping and deleting a real sandbox: at deploy. |
 
 The session key in the proxy URL is the only session value inside the sandbox. It is not a secret of ours: it gives rate-limited Bible text for the life of the session, and nothing else.
 
-### Limits per person (Ivan's rule)
+### Limits per person
 
 | Requirement | How | Status |
 |---|---|---|
 | At most 5 sessions per address in 24 hours. | A sliding window: a session is free again 24 hours after it started. | Tested: `demo/tests/limits.test.ts`. |
 | 1 session at a time per address. | A place that the session holds until it ends, or until its time limit plus 30 seconds. | Tested. |
 | An IPv6 /64 is one address. | `addressGroup` keeps the first 64 bits. An IPv4-mapped address is its IPv4 address. | Tested: `demo/tests/address.test.ts`, and through the session function. |
-| The address comes from Vercel, not from a client header. | `x-vercel-forwarded-for`. Vercel sets it and overwrites a value the client sent. Without it the request is refused. | Tested. Part 2: confirm the header on a real deployment. |
+| The address comes from Vercel, not from a client header. | `x-vercel-forwarded-for`. Vercel sets it and overwrites a value the client sent. Without it the request is refused. | Tested. The header on a real deployment: at deploy. |
 | No raw address is stored. | The store key is HMAC-SHA256(server secret, address group). Every entry expires (24 hours at most). | Tested ("nothing in the store holds the credential or the raw address"). |
 | A site cap on sessions at once, below the plan's 10. | 5. | Tested. |
-| A site cap per day inside the Hobby quota. | 30 a day: at most 900 a month, 300 GB-hours of memory (limit 420), and under 4 hours of CPU at 15 seconds each (limit 5). | Tested. Part 2: measure the real CPU of a session and adjust. |
+| A site cap per day inside the account's quota. | 30 sessions a day, so that a month of sessions stays inside the account's CPU and memory quota. Lower it for a smaller quota. | Tested. The CPU of a real session: at deploy. |
 | A clear message at a limit. | HTTP 429 with a message for each of the four limits, shown on the page's last line. | Tested. |
 | Two requests at the same moment cannot pass a limit. | Each step is "take the place, then count" in one atomic store operation. | Tested ("ten requests at the same moment…"). |
-| A store that works on Hobby. | **Upstash Redis** from the Vercel Marketplace (free tier), through its REST API. Reason: it is the store Vercel offers on Hobby, and MULTI/EXEC makes the two store operations atomic. The client is 60 lines of `fetch` (no dependency). The limit logic is plain TypeScript over a 6-function interface, so the same code runs in tests with a memory store. | The logic: tested. The Upstash client: its requests are tested with a stand-in for `fetch` (`demo/tests/production.test.ts`); against a real database: Part 2. |
+| A store that works on Hobby. | **Upstash Redis** from the Vercel Marketplace (free tier), through its REST API. Reason: it is the store Vercel offers on Hobby, and MULTI/EXEC makes the two store operations atomic. The client is 60 lines of `fetch` (no dependency). The limit logic is plain TypeScript over a 6-function interface, so the same code runs in tests with a memory store. | The logic: tested. The Upstash client: its requests are tested with a stand-in for `fetch` (`demo/tests/production.test.ts`); against a real database: at deploy. |
 
 ### The session address is not a secret by luck
 
@@ -114,7 +114,7 @@ The session key in the proxy URL is the only session value inside the sandbox. I
 | POST only. | Only `POST` is exported from the route handlers; the handler also checks. | Tested; checked on the local server (`GET /api/session` → 405). |
 | No parameter chooses the image, the command or the time limit. | The request can say one thing: `{"motion":"reduce"}` (the visitor's reduced-motion setting; verbum then runs without animation). Every other body, field and query is ignored. | Tested ("takes no parameter…", "the one input is less motion…"). |
 | The origin is checked. | `Origin` must be this site's own https origin; `Sec-Fetch-Site`, when present, must be `same-origin`. | Tested; checked on the local server (403 for another origin). |
-| A sandbox address is accepted only on the sandbox domain. | The session function refuses an address that is not `wss://…​.vercel.run`, and stops that sandbox. | Tested. Part 2: confirm the real domain suffix. |
+| A sandbox address is accepted only on the sandbox domain. | The session function refuses an address that is not `wss://…​.vercel.run`, and stops that sandbox. | Tested. The real domain suffix: at deploy. |
 
 ### The page
 
@@ -164,8 +164,8 @@ No rate limit is published and no rule forbids a proxy or a cache. The proxy pas
 
 | Requirement | How | Status |
 |---|---|---|
-| Sessions do not talk to the Bible API. | The sandbox may reach only our own domain. verbum gets `VERBUM_API_BASE_URL=https://<site>/bible/<session key>`. | Tested (session spec). Part 2: the firewall. |
-| The upstream sees at most one request per path per cache lifetime. | `/bible-cache/<path>` answers with `CDN-Cache-Control: public, max-age=2592000` (30 days). The CDN serves a kept answer without running the function. | Tested: the header. Part 2: confirm that the CDN keeps it and that the gate's request to its own deployment is served from the CDN. |
+| Sessions do not talk to the Bible API. | The sandbox may reach only our own domain. verbum gets `VERBUM_API_BASE_URL=https://<site>/bible/<session key>`. | Tested (session spec). The firewall: at deploy. |
+| The upstream sees at most one request per path per cache lifetime. | `/bible-cache/<path>` answers with `CDN-Cache-Control: public, max-age=2592000` (30 days). The CDN serves a kept answer without running the function. | Tested: the header. The CDN cache: at deploy. |
 | Only the paths verbum uses. | `available_translations.json`, `<translation>/books.json`, `<translation>/<book>/<chapter>.json`. Each segment is checked against a strict pattern and the upstream path is built again from the checked values. | Tested: `demo/tests/bible.test.ts` (21 refused shapes). |
 | Never follow a redirect to another host. | `redirect: "manual"`; a 3xx is a 502 that is not kept. | Tested. |
 | A timeout and a size limit. | 15 seconds, 8 MB; the answer must be JSON. | Tested. |
@@ -173,8 +173,8 @@ No rate limit is published and no rule forbids a proxy or a cache. The proxy pas
 | A rate limit per session and per address, with a small burst. | 12 requests in 10 seconds and 40 in a minute for a session. The address the proxy sees is the sandbox's, and sandboxes may share one, so an address gets 5 times that (the number of sessions that can run at once). | Tested ("a held key…"). |
 | Only a live session can make the site ask the Bible API. | The gate needs a live session key. The cache route needs an internal header (derived from the server secret), so only the gate can cause a cache miss. | Tested. |
 | A site-wide cap on upstream requests. | 60 a minute. | Tested. |
-| When a limit is hit, verbum shows its normal error. | The gate answers 429 with `Retry-After`. verbum's retry obeys it up to 10 seconds, then shows its normal notice. | Tested on both sides (`demo/tests/bible.test.ts`, `src/api/api-retry.test.ts`). The two together: Part 2. |
-| The snapshot holds a synced translation. | `demo/sandbox/build-snapshot.ts` runs `verbum sync BSB` and checks one verse. | Part 2 (the script has never run). |
+| When a limit is hit, verbum shows its normal error. | The gate answers 429 with `Retry-After`. verbum's retry obeys it up to 10 seconds, then shows its normal notice. | Tested on both sides (`demo/tests/bible.test.ts`, `src/api/api-retry.test.ts`). The two together: at deploy. |
+| The snapshot holds a synced translation. | `demo/sandbox/build-snapshot.ts` runs `verbum sync BSB` and checks one verse. | At deploy. |
 | verbum can point at the proxy. | `VERBUM_API_BASE_URL`, https only, documented in the README. The default is unchanged. | Tested. PR #48. |
 | `verbum sync` limits and paces its requests. | 4 at once (was 8), a 250 ms pause after each request. | Tested (RED). PR #50. |
 | Retries back off, stop, and obey `Retry-After`. | 3 attempts, 250–500 ms then 500–1000 ms with jitter, `Retry-After` on 429 and 503 up to 10 seconds. | Tested (RED). PR #49. |
@@ -186,24 +186,9 @@ No rate limit is published and no rule forbids a proxy or a cache. The proxy pas
 | Requirement | How | Status |
 |---|---|---|
 | Exact pins and a lockfile for the site. | `demo/package.json` has exact versions only; `demo/bun.lock` is committed; CI installs with `--frozen-lockfile`. Versions newer than two weeks were not chosen (Next.js 16.4.6, `@vercel/sandbox` 4.1.0). | Done. |
-| Checksums for downloaded binaries. | The snapshot build downloads one binary: Bun 1.3.14 for Linux, checked against the SHA-256 its release publishes. verbum and the bridge are built from source at a pinned commit. No ttyd is used. | Written; Part 2 to run. |
+| Checksums for downloaded binaries. | The snapshot build downloads one binary: Bun 1.3.14 for Linux, checked against the SHA-256 its release publishes. verbum and the bridge are built from source at a pinned commit. No ttyd is used. | In the snapshot build, which runs at deploy. |
 | GitHub Actions pinned by SHA, least privilege. | `actions/checkout` and `oven-sh/setup-bun` are pinned by commit. `permissions: contents: read`. `persist-credentials: false`. No job has a secret. | Done. |
 | No secret in the repository. | Every setting comes from the Vercel project's environment (`demo/server/production.ts`). | Done; GitHub secret scanning and push protection are on. |
-
-**Repository settings, read with `gh api` on 2026-12-07 (not changed):**
-
-| Setting | Value |
-|---|---|
-| Visibility | public |
-| Secret scanning | enabled |
-| Push protection | enabled |
-| Dependabot alerts | **disabled** |
-| Dependabot security updates | disabled |
-| Branch protection on `main` | **none** (no protection rule, no ruleset) |
-| Private vulnerability reporting | disabled |
-| Default workflow token permission | read |
-
-Recommended, for Ivan to decide: turn on Dependabot alerts, and protect `main` (require the CI check).
 
 ## Why a bridge of our own, and not ttyd
 
@@ -219,28 +204,3 @@ The cost: it is our code, and it needs Bun's terminal support (Bun 1.3.5 or late
 
 - A website cannot read the theme of the visitor's terminal program. The page follows the system (light or dark, contrast, reduced motion, forced colors).
 - The page uses the system's own surface and text colors (`Canvas`, `CanvasText`). The terminal needs concrete colors, so the page resolves those two colors and gives them to the terminal. verbum then chooses its accent set from the terminal's background, as it does in a real terminal.
-
-## Open points for Part 2
-
-These need Ivan's Vercel account. Nothing here was verified.
-
-1. The terminal connection through an exposed sandbox port (WebSocket through `sandbox.domain()`), and the real domain suffix (`.vercel.run` is assumed).
-2. The native OpenTUI library on the sandbox's Linux (x64, glibc).
-3. The glyphs `☞ ☜ ★ ✦ ⇥` in the web terminal on real devices. On this Mac they render.
-4. The start time from a snapshot.
-5. The egress firewall with an allow list of one host, on Hobby; and which address a sandbox presents to the proxy (the per-address limit assumes sandboxes can share one).
-6. The unprivileged user: `sandbox.asUser("demo")` without sudo.
-7. Whether the functions build and run on Vercel as written (Next.js 16 route handlers, `@vercel/sandbox` 4.1.0 with the OIDC token).
-8. The Upstash REST client against a real database.
-9. The CDN keeps `/bible-cache/…`, and the gate's request to its own deployment is served from it.
-10. **Deployment Protection.** On Hobby a preview deployment asks for a Vercel login by default. A sandbox cannot log in, so the proxy is not reachable from a sandbox on a protected preview. Ordinary reading still works (the snapshot holds BSB); other translations show verbum's normal error. To test the proxy on a preview, Ivan turns Vercel Authentication off for the project, or the test waits for production. This is Ivan's decision.
-11. The real CPU use of a session, to confirm the cap of 30 sessions a day.
-12. Stopped sandboxes leave nothing behind (`persistent: false`, `delete()`). And what the API answers for a sandbox that is already gone: the provider treats HTTP 404 and 410 as "stopped", so a visitor who quits is not held as active.
-13. The terminal on a real phone. In headless Chrome with an emulated pixel ratio of 2 the terminal canvas was drawn at twice its size; on a real Retina display it was correct.
-
-## What Part 1 could not verify
-
-- Everything in the list above.
-- The browser terminal's swallowed sequences have no automated browser test.
-- On Linux the tests of the bridge and of the server ran (69 tests in a container, arm64, and the full site job in CI on x64). The compiled verbum also started its TUI on Linux once: x86_64, glibc 2.41, in a container under emulation, in a pseudo-terminal; the welcome screen was drawn and no error was printed. That is not the sandbox image (Amazon Linux), so open point 2 (the native OpenTUI library on the sandbox's Linux) stays open. The browser runs were on macOS.
-- During one local browser run, keys arrived in the terminal that the test did not send. The browser was shared with other tools on this machine and its pages were closed several times from outside. Later runs used a private headless Chrome and showed no such keys. The cause was not found.

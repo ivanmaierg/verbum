@@ -516,13 +516,13 @@ If a rule blocks legitimate work, raise it — rules can be revisited (see [ADR 
 
 ## How a change is tracked
 
-verbum uses ODD (Organic Driven Development, the Gentle AI workflow). It is the only workflow.
+These rules apply to every contributor. [CONTRIBUTING.md](../CONTRIBUTING.md) has the setup and the git hooks that check them.
 
-- A small change has no document. The request and the diff are the record.
-- A large change has one feature document: `odd/tasks/<feature-name>.md`. It holds the numbered specs, the tasks and a log. The file stays local (it is not committed). Engram keeps a copy under the topic `odd/<feature-name>/tasks`.
+- A change ships as a pull request against `main`, in [Conventional Commits](https://www.conventionalcommits.org/).
 - A test comes before the code when a test can run (`bun test`). `bun run typecheck` must pass.
-- A change ships as a PR with Conventional Commits.
+- The pull request says what changed and why. For a small change, the pull request and its diff are the record.
 - A decision that outlives the change goes into an ADR in [decisions/](decisions/) or into the doc that owns the subject.
+- Nothing private enters a commit, a commit message or a pull request: the repository is public.
 
 OpenSpec was removed in December 2026. Git history keeps its files.
 

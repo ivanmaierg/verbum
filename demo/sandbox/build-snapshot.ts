@@ -2,9 +2,9 @@
 // binary, a synced translation and the unprivileged user. A session starts
 // from this snapshot, so it needs no build and no download.
 //
-// PART 2 ONLY. This script creates a Vercel Sandbox and a snapshot. It was
-// written in Part 1 and has never been run. Run it after Ivan signs in and
-// links the project (README.md):
+// This script creates a Vercel Sandbox and a snapshot on your account. Run
+// it after you sign in and link the project (README.md, "Deploy your own
+// copy"):
 //
 //   cd demo && bun run sandbox/build-snapshot.ts
 //
