@@ -132,8 +132,11 @@ export const makeJsonPreferencesStore = (directory: string) =>
           path.dirname(target),
           `${path.basename(target)}.${process.pid}.${crypto.randomUUID()}.tmp`,
         );
-        yield* fs.writeFileString(temporary, JSON.stringify(prefs, null, 2) + "\n").pipe(
-          Effect.andThen(fs.chmod(temporary, existing?.mode ?? 0o600)),
+        // Created 0600, so it is never readable by others, even for a moment.
+        // chmod runs only to keep the mode of an existing file: a filesystem
+        // without permissions (exFAT) refuses chmod.
+        yield* fs.writeFileString(temporary, JSON.stringify(prefs, null, 2) + "\n", { mode: 0o600 }).pipe(
+          Effect.andThen(existing?.mode === undefined ? Effect.void : fs.chmod(temporary, existing.mode)),
           Effect.andThen(fs.rename(temporary, target)),
           Effect.tapError(() => Effect.ignore(fs.remove(temporary))),
         );
