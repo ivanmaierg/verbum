@@ -8,8 +8,10 @@ import type { Theme } from "@/tui/theme/theme";
 
 export type H = OpenTui.H<AppMessage>;
 
-// The terminal size every view fits.
-export type ScreenSize = { readonly columns: number; readonly rows: number };
+// The terminal size every view fits. `spread`: the double page is allowed
+// (the VERBUM_SPREAD switch); a terminal of 156 columns or more then shows
+// two pages.
+export type ScreenSize = { readonly columns: number; readonly rows: number; readonly spread: boolean };
 
 // Base text is the terminal's own foreground, never a fixed color (defect A1:
 // OpenTUI's default is white, which a light terminal cannot show). Every

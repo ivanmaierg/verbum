@@ -109,7 +109,7 @@ The first run, when there is no saved session. A start with a saved session open
 
 ## Reading view
 
-The default and most-used view. The page is at most 76 columns wide, centred, with no side borders.
+The default and most-used view. The page is at most 76 columns wide, centred, with no side borders. A terminal of 156 columns or more shows two pages ([the double page](#the-double-page)).
 
 ```
 ════════════════════════════════════════════════════════════════════════════
@@ -155,6 +155,38 @@ The default and most-used view. The page is at most 76 columns wide, centred, wi
 - **Focus** is the manicule `☞` and the verse number, both in `signal`. The verse text is not inverted and not recolored.
 - A blank line is between verses.
 - A page holds the verses that fit the terminal's rows. `[` and `]` move by that page.
+
+### The double page
+
+A terminal of 156 columns or more shows two pages side by side, like an open book. Here each page is cut to fit this document.
+
+```
+════════════════════════════════════════════════════════ ⋯ ═════════════════════════════════════════════════════════
+ IOANNES · III                               E V A N G E L I V M                               Berean Standard Bible
+──────────────────────────────────────────────────────── ⋯ ─────────────────────────────────────────────────────────
+
+    ☞   1  Now there was a man of the Pharisees named …          12  If I have told you about earthly things and …
+           leader of the Jews.                                       believe, how will you believe if I tell you …
+                                                                     things?
+        2  He came to Jesus at night and said, “Rabbi, …
+           are a teacher who has come from God. For no …         13  No one has ascended into heaven except the …
+           perform the signs You are doing if God were …             from heaven— the Son of Man.
+
+──────────────────────────────────────────────────────── ⋯ ─────────────────────────────────────────────────────────
+ JHN·03·001 │ BSB │ ◆ mem                    r red letter  ↑↓ verse  [ ] page  n p chapter  ? keys  / palette  q quit
+```
+
+- **Threshold:** two pages of 76 columns and a gutter of 4, so 156 columns. One column less is a single page. A wider terminal centres the 156 columns.
+- **Text flow:** down the left page, then down the right page. The right page continues where the left one ends. A page keeps its 76 columns, so a line of text is no longer than on a single page.
+- **Movement:** `↑` `↓` move through the verses and cross from one page to the other. `[` `]` turn both pages. `n` `p` change the chapter. The manicule is on the page that holds the focused verse.
+- **Chrome:** one frieze and one HUD, across both pages. The gutter is blank: no rule, no glyph.
+- **Chapter end:** the pages that the chapter does not fill stay blank. The next chapter is not pulled into view.
+- **Overlays** stay centred with their own maximum width (58 columns), over the gutter. The rows they take are cleared across both pages.
+- **Loading:** both pages are dimmed, and the manicules approach in the one frieze.
+- **Error page:** the chrome is across both pages. The message is on the left page, where the reading starts.
+- **Welcome:** a single page of 76 columns, centred. The inscription and the prompt are one block; two pages have nothing to add.
+- **Resize:** when the terminal crosses the threshold, the view switches between one page and two at once. The focused verse stays on screen.
+- **Switch:** `VERBUM_SPREAD=off` keeps a single page at any width.
 
 ## Overlays (aediculae)
 
@@ -481,12 +513,14 @@ Schema-stable across versions. Each verse is a discrete object — an LLM can qu
 | Element | Rule |
 |---|---|
 | Page width | at most 76 columns, centred; a narrower terminal gives it every column |
+| Double page | at 156 columns or more: two pages of 76 columns and a blank gutter of 4, centred; `VERBUM_SPREAD=off` keeps one page |
+| Frieze, rules and HUD | as wide as the page, or as both pages and the gutter |
 | Frieze | 3 rows: a double rule, the frieze line, a single rule |
 | HUD | 2 rows: a single rule and the HUD line, **always the last rows** |
 | Verse rows | the rows between them, less one blank row at the top |
 | Verse prefix | 11 columns: margin (4), manicule (1), blank (1), number (3), blank (2) |
 | Right margin of the text | 5 columns on a full page, 2 on a narrow one |
-| Reading page | as many verses as fit the verse rows (wrapped rows and one blank row between verses); `[` `]` move by that page |
+| Reading page | as many verses as fit the verse rows (wrapped rows and one blank row between verses); `[` `]` move by that page, or by both pages of a double page |
 | Key hints | hints that do not fit are dropped from the left; a single hint that does not fit is cut |
 | Overlay | a frame of at most 58 columns, a matte of 3 columns at each side, 3 rows from the top (2 below 22 rows), at most the terminal's rows less 4 |
 | Minimum terminal size | 60 columns × 20 rows (below that, verbum says so and does not start) |

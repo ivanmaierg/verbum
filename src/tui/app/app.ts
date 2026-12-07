@@ -153,6 +153,8 @@ export const App = OpenTui.component({
     motion: Schema.Boolean,
     // The saved red letter option (off by default).
     redLetter: Schema.Boolean,
+    // false: a single page at any width (VERBUM_SPREAD=off).
+    spread: Schema.Boolean,
   }),
   model: Schema.Struct({
     screen: Schema.Literals(["welcome", "reader"]),
@@ -166,6 +168,9 @@ export const App = OpenTui.component({
     // The terminal size: the views fit it, and the chapter pages follow it.
     columns: Schema.Number,
     rows: Schema.Number,
+    // The double page is allowed: a terminal of 156 columns or more then
+    // shows two pages (reader-layout.ts).
+    spread: Schema.Boolean,
     // The theme (Fresco or Incunable) and the colors the terminal shows.
     theme: ThemeNameSchema,
     colors: ColorDepthSchema,
@@ -193,6 +198,7 @@ export const App = OpenTui.component({
         arrival: 0,
         columns: $.props.columns,
         rows: $.props.rows,
+        spread: $.props.spread,
         theme: $.props.theme,
         colors: $.props.colors,
         glyphs: $.props.glyphs,
@@ -211,6 +217,7 @@ export const App = OpenTui.component({
       arrival: 0,
       columns: $.props.columns,
       rows: $.props.rows,
+      spread: $.props.spread,
       theme: $.props.theme,
       colors: $.props.colors,
       glyphs: $.props.glyphs,
@@ -228,7 +235,7 @@ export const App = OpenTui.component({
       if (action.type === "QuerySubmitted" && selectedPaletteCommand(prev) === "quit") {
         return $.run(OpenTuiCommand.quit());
       }
-      const paginate = paginateFor($.model.columns, $.model.rows);
+      const paginate = paginateFor($.model.columns, $.model.rows, $.model.spread);
       const next = withCurrentTranslation(prev, readerReducer(prev, action, paginate), $.model.translation);
       // Enter on the palette's Red letter command: the option turns, and the
       // palette closes (the reducer returned to the view behind it).
@@ -248,7 +255,7 @@ export const App = OpenTui.component({
     SettledChapterFetch: ($, { action, translationId }) => {
       const prev = $.model.reader;
       if (isStaleResult(prev, action, translationId)) return $.model;
-      const next = readerReducer(prev, action, paginateFor($.model.columns, $.model.rows));
+      const next = readerReducer(prev, action, paginateFor($.model.columns, $.model.rows, $.model.spread));
       return $.evolve({
         reader: next,
         translation: translationAfter(next, $.model.translation),
@@ -271,7 +278,7 @@ export const App = OpenTui.component({
     TickedRain: ($) => $.evolve({ rainTick: (n) => n + 1 }),
     // A new size changes the pages: the page start follows the cursor.
     ResizedTerminal: ($, { columns, rows }) =>
-      $.evolve({ columns, rows, reader: repaginated($.model.reader, paginateFor(columns, rows)) }),
+      $.evolve({ columns, rows, reader: repaginated($.model.reader, paginateFor(columns, rows, $.model.spread)) }),
     RequestedQuit: ($) => $.run(OpenTuiCommand.quit()),
   },
   subscriptions: ({ model }) => [
@@ -308,7 +315,7 @@ export const App = OpenTui.component({
   ],
   view: (h, model) => {
     const theme = themeFor(model.theme, model.colors);
-    const size = { columns: model.columns, rows: model.rows };
+    const size = { columns: model.columns, rows: model.rows, spread: model.spread };
     return screen(
       h,
       size,

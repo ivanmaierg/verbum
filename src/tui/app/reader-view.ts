@@ -3,12 +3,17 @@
 // translation) and the HUD below (the live state: position, translation
 // code, cache tier, key hints). The verse text is never decorated. The
 // palette and the pickers open over the page, which is then dimmed.
+//
+// A terminal of 156 columns or more shows a double page, like an open book:
+// two pages of 76 columns and a blank gutter of 4. The text goes down the
+// left page, then down the right page. There is one frieze and one HUD,
+// across both pages.
 
 import type { Verse } from "@/domain/passage";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
-import { CONTINUATION_INDENT, hintsFor, pageWidthFor, wordWrap } from "@/tui/reader/reader-text";
+import { CONTINUATION_INDENT, hintsFor, wordWrap } from "@/tui/reader/reader-text";
 import { lineParts, wrapWords } from "@/tui/reader/red-letter";
-import { bodyRowsFor, displayWidth, pageEndFrom, wrapWidthFor } from "@/tui/reader/reader-layout";
+import { bodyRowsFor, displayWidth, pageLayoutFor, spreadPages, wrapWidthFor } from "@/tui/reader/reader-layout";
 import type { CurrentTranslation } from "@/tui/app/session";
 import { friezeLayout, friezeTitle, hudLayout, positionCode, tierOf, type Glyphs } from "@/tui/chrome/chrome";
 import { genreOf, spacedCapitals } from "@/tui/chrome/latin";
@@ -57,17 +62,22 @@ const row = (h: H, segments: readonly Segment[]) =>
 // three columns, two blank columns, then the text.
 const VERSE_MARGIN = "    ";
 
-const versesBody = (h: H, look: Look, page: Loaded, size: ScreenSize, dimmed: boolean, redLetter: boolean) => {
+// One page of verses: a column of `width` columns.
+const versePage = (
+  h: H,
+  look: Look,
+  page: Loaded,
+  range: { readonly start: number; readonly end: number },
+  width: number,
+  wrapWidth: number,
+  dimmed: boolean,
+  redLetter: boolean,
+) => {
   const t = look.theme;
-  const wrapWidth = wrapWidthFor(pageWidthFor(size.columns));
-  const start = page.pageStartIndex;
-  const verses: readonly Verse[] = page.passage.verses.slice(
-    start,
-    pageEndFrom(page.passage.verses, start, wrapWidth, bodyRowsFor(size.rows)),
-  );
-  return h.box.style({ flexDirection: "column", paddingTop: 1 }).children(
+  const verses: readonly Verse[] = page.passage.verses.slice(range.start, range.end);
+  return h.box.style({ flexDirection: "column", width, flexShrink: 0 }).children(
     ...verses.flatMap((v, i) => {
-      const focused = !dimmed && start + i === page.cursorIndex;
+      const focused = !dimmed && range.start + i === page.cursorIndex;
       // Focus is the manicule and the verse number in the signal color. A
       // verse number is dimmed gold. The verse text is never decorated.
       const numberStyle = dimmed ? t.dim : focused ? t.signal : t.verseNumber;
@@ -91,8 +101,22 @@ const versesBody = (h: H, look: Look, page: Loaded, size: ScreenSize, dimmed: bo
   );
 };
 
+// The verses on screen: one page, or the left page and the right page with
+// the blank gutter between them. The right page continues where the left one
+// ends. At the end of a chapter the rest stays blank: the next chapter is
+// not pulled into view.
+const versesBody = (h: H, look: Look, page: Loaded, size: ScreenSize, dimmed: boolean, redLetter: boolean) => {
+  const layout = pageLayoutFor(size.columns, size.spread);
+  const wrapWidth = wrapWidthFor(layout.pageWidth);
+  const ranges = spreadPages(page.passage.verses, page.pageStartIndex, wrapWidth, bodyRowsFor(size.rows), layout.pages);
+  return h.box
+    .style({ flexDirection: "row", paddingTop: 1, columnGap: layout.gutter })
+    .children(...ranges.map((range) => versePage(h, look, page, range, layout.pageWidth, wrapWidth, dimmed, redLetter)));
+};
+
 // The error page (a chapter that could not be opened, with no chapter behind
-// it). Loud and actionable: the ⚠ is amber, the text keeps its color.
+// it). Loud and actionable: the ⚠ is amber, the text keeps its color. On a
+// double page the message is on the left page, where the reading starts.
 const errorBody = (h: H, look: Look, state: Failed, size: ScreenSize, dimmed: boolean) => {
   const t = look.theme;
   const copy = errorCopy(state.reason, {
@@ -101,7 +125,7 @@ const errorBody = (h: H, look: Look, state: Failed, size: ScreenSize, dimmed: bo
     translationId: state.translationId,
     translationName: state.translationName,
   });
-  const width = pageWidthFor(size.columns);
+  const width = pageLayoutFor(size.columns, size.spread).pageWidth;
   const base = dimmed ? t.dim : plain;
   // As in the mock: the title after the ⚠ at column 7, the body at column 10,
   // the tips at column 12.
@@ -265,7 +289,7 @@ const pageParts = (
   behind: boolean,
   redLetter: boolean,
 ) => {
-  const width = pageWidthFor(size.columns);
+  const width = pageLayoutFor(size.columns, size.spread).width;
   const dimLook: Look = { ...look, theme: dimmedTheme(look.theme) };
   const drawn = behind ? dimLook : look;
   switch (state.kind) {
@@ -323,9 +347,10 @@ const pageParts = (
   }
 };
 
-// The page is at most 76 columns, centred. It fills the terminal height, so
-// the HUD is always the last row (defect A2). When an overlay is open, the
-// whole page (frieze, verses, HUD) is dimmed behind it.
+// The page is at most 76 columns, centred; a double page is 156. It fills
+// the terminal height, so the HUD is always the last row (defect A2). When
+// an overlay is open, the whole page (frieze, verses, HUD) is dimmed behind
+// it.
 export function readerView(
   h: H,
   look: Look,
@@ -352,7 +377,7 @@ export function readerView(
         : state;
   const parts = pageParts(h, look, pageState, translation, size, live, behind, redLetter);
   const t = behind ? dimmedTheme(look.theme) : look.theme;
-  const pageWidth = pageWidthFor(size.columns);
+  const pageWidth = pageLayoutFor(size.columns, size.spread).width;
   return h.box.style({ flexDirection: "column", alignItems: "center", flexGrow: 1 }).children(
     h.box.style({ flexDirection: "column", width: pageWidth, flexGrow: 1 }).children(
       rule(h, t, "═", pageWidth),

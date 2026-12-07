@@ -35,6 +35,14 @@ describe("aediculaBox", () => {
     expect(aediculaBox(60, 20)).toMatchObject({ rowLeft: 0, rowWidth: 60 });
   });
 
+  it("over a double page the rows are cleared across both pages; the frame keeps its width", () => {
+    expect(aediculaBox(200, 50, true)).toMatchObject({ rowLeft: 22, rowWidth: 156, frameWidth: 58, left: 68 });
+    expect(aediculaBox(156, 40, true)).toMatchObject({ rowLeft: 0, rowWidth: 156, frameWidth: 58 });
+    // One column below the threshold, and with the switch off: a single page.
+    expect(aediculaBox(155, 40, true)).toMatchObject({ rowLeft: 39, rowWidth: 76 });
+    expect(aediculaBox(200, 50, false)).toMatchObject({ rowLeft: 62, rowWidth: 76 });
+  });
+
   it("leaves 2 rows above and below", () => {
     expect(aediculaBox(60, 20).maxHeight).toBe(16);
     expect(aediculaBox(96, 32).maxHeight).toBe(28);
