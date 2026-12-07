@@ -178,12 +178,15 @@ function tokenStyle(name: ThemeName, depth: ColorDepth, token: TokenName): Token
 // for Fresco, light for Incunable. With 16 or 256 colors it is black or
 // white. Without colors it is the INVERSE attribute.
 //
-// The terminal theme knows no hex at all: its selected row is reverse video
-// over the signal slot, so the terminal draws the signal color behind text in
-// its own background color, whatever the palette.
+// The terminal theme knows no hex at all: its selected row is reverse video,
+// so the terminal draws the signal slot behind text in its own background
+// color, whatever the palette. OpenTUI swaps fg and bg of an INVERSE cell
+// and then sends the reverse attribute: the cell goes out as the signal slot
+// on the default background, reversed. A bg left unset would come out as the
+// signal slot too, and the text would vanish (seen in tmux).
 function selectionStyle(name: ThemeName, depth: ColorDepth, signal: TokenStyle): Theme["selection"] {
   if (depth === "none") return { fg: DEFAULT_FG, attributes: TextAttributes.INVERSE };
-  if (name === "terminal") return { fg: signal.fg, attributes: TextAttributes.INVERSE };
+  if (name === "terminal") return { fg: DEFAULT_FG, bg: signal.fg, attributes: TextAttributes.INVERSE };
   const ground = TESTED_BACKGROUNDS[name][0]!;
   const fg =
     depth === "truecolor" ? RGBA.fromHex(ground) : RGBA.fromIndex(name === "fresco" ? 0 : 15, ground);

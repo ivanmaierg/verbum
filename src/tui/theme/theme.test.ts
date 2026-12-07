@@ -92,11 +92,13 @@ describe("the terminal theme (the terminal's own 16 colors)", () => {
     expect([n.fg.intent, n.fg.slot, n.attributes]).toEqual(["indexed", 3, TextAttributes.DIM]);
   });
 
+  // OpenTUI swaps fg and bg of an INVERSE cell, then sends the reverse
+  // attribute: the default color and the signal slot go out swapped.
   it("the selected row is reverse video over the signal slot: it works on any palette", () => {
     const s = themeFor("terminal", "truecolor").selection;
     expect(s.attributes).toBe(TextAttributes.INVERSE);
-    expect([s.fg.intent, s.fg.slot]).toEqual(["indexed", 6]);
-    expect(s.bg).toBeUndefined();
+    expect(s.fg.intent).toBe("default");
+    expect([s.bg?.intent, s.bg?.slot]).toEqual(["indexed", 6]);
   });
 
   it("the rain is the signal slot; its tail is dimmed", () => {

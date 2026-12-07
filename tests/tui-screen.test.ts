@@ -353,6 +353,21 @@ describe("theme choice (ADR 0012)", () => {
     expect(saved).toBe("fresco");
   });
 
+  it("the details of the Theme commands line up in one column", async () => {
+    const frame = await runAt(80, 24, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        yield* app.typeText("theme");
+        return yield* frameWith(app, "Theme auto");
+      }),
+    );
+    const details = ["the terminal's colors", "for a dark terminal", "for a light terminal", "Fresco or Incunable"];
+    const columns = details.map((detail) => frame.split("\n").find((row) => row.includes(detail))!.indexOf(detail));
+    expect(new Set(columns).size).toBe(1);
+  });
+
   it("the selected row of an overlay is reverse video in the terminal theme", async () => {
     const selected = await runAt(
       96,
@@ -369,7 +384,11 @@ describe("theme choice (ADR 0012)", () => {
       { theme: "terminal", colors: "truecolor" },
     );
     expect(selected).toBeDefined();
+    // The cell goes out as the signal slot on the default background, with
+    // the reverse attribute: the terminal draws the signal color behind text
+    // in its own background color. A signal background here hides the text.
     expect([selected!.fg.intent, selected!.fg.slot]).toEqual(["indexed", 6]);
+    expect(selected!.bg.intent).toBe("default");
   });
 });
 
