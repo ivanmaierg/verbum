@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { readerReducer, initialReaderState, VERSES_PER_PAGE } from "@/tui/reader/reader-reducer";
+import { readerReducer, initialReaderState, paletteItemsOf, VERSES_PER_PAGE } from "@/tui/reader/reader-reducer";
 import type { ReaderState, ReaderAction } from "@/tui/reader/reader-reducer";
 import type { BookSuggestion } from "@/domain/book-suggestions";
 import type { Passage } from "@/domain/passage";
@@ -506,13 +506,14 @@ describe("readerReducer", () => {
       expect(next.selectedIndex).toBe(0);
     });
 
-    // The list is the four books and three commands: Red letter, Show
-    // keybindings and Quit (palette-items.ts).
+    // The list is the four books and the commands (palette-items.ts).
     it("clamps at the last row of the list", () => {
-      const state = makeAwaiting({ suggestions: mockSuggestions, selectedIndex: 6 });
+      const last = paletteItemsOf(makeAwaiting({ suggestions: mockSuggestions })).length - 1;
+      expect(last).toBeGreaterThan(4);
+      const state = makeAwaiting({ suggestions: mockSuggestions, selectedIndex: last });
       const next = dispatch(state, { type: "SuggestionMovedDown" });
       if (next.kind !== "awaiting") throw new Error("expected awaiting");
-      expect(next.selectedIndex).toBe(6);
+      expect(next.selectedIndex).toBe(last);
     });
 
     it("is a no-op when the list is empty", () => {

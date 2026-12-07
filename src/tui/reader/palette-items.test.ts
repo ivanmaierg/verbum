@@ -9,6 +9,8 @@ const bookPartOf = (query: string) => query.replace(/\s*\d[\d:,\s-]*$/, "");
 
 const labels = (items: PaletteItem[]) => items.map((i) => `${i.kind}:${i.label}`);
 
+const THEME_COMMANDS = ["command:Theme terminal", "command:Theme Fresco", "command:Theme Incunable", "command:Theme auto"];
+
 describe("paletteItems (References, Books, Commands)", () => {
   it("a book name gives its books, in the order of the suggestions", () => {
     const items = itemsFor("john");
@@ -52,11 +54,22 @@ describe("paletteItems (References, Books, Commands)", () => {
   });
 
   it("an empty query lists every command", () => {
-    expect(labels(itemsFor(""))).toEqual(["command:Switch translation", "command:Red letter", "command:Show keybindings", "command:Quit"]);
+    expect(labels(itemsFor(""))).toEqual(["command:Switch translation", "command:Red letter", ...THEME_COMMANDS, "command:Show keybindings", "command:Quit"]);
+  });
+
+  it("one Theme command per theme, each saying what the theme is for", () => {
+    const commands = itemsFor("theme").filter((i) => i.kind === "command");
+    expect(commands.map((c) => [c.label, c.detail, c.kind === "command" && c.id])).toEqual([
+      ["Theme terminal", "the terminal's colors", "theme-terminal"],
+      ["Theme Fresco", "for a dark terminal", "theme-fresco"],
+      ["Theme Incunable", "for a light terminal", "theme-incunable"],
+      ["Theme auto", "Fresco or Incunable", "theme-auto"],
+    ]);
+    expect(labels(itemsFor("fresco"))).toEqual(["command:Theme Fresco"]);
   });
 
   it("without a chapter behind the palette there is no translation to switch", () => {
-    expect(labels(itemsFor("", false))).toEqual(["command:Red letter", "command:Show keybindings", "command:Quit"]);
+    expect(labels(itemsFor("", false))).toEqual(["command:Red letter", ...THEME_COMMANDS, "command:Show keybindings", "command:Quit"]);
     expect(itemsFor("tr", false).filter((i) => i.kind === "command")).toEqual([]);
   });
 

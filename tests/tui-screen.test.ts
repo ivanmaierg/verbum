@@ -6,11 +6,12 @@ import { describe, it, expect } from "bun:test";
 import { Effect, Layer } from "effect";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
+import { Verbum } from "@/core/verbum";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession, RememberTheme } from "@/tui/app/fetch-chapter";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import { displayWidth } from "@/tui/reader/reader-layout";
-import { PALETTES, type ColorDepth, type ThemeName } from "@/tui/theme/theme";
+import { PALETTES, type ColorDepth, type TerminalMode, type ThemeChoice } from "@/tui/theme/theme";
 import { keysViewRows } from "@/tui/app/keymap";
 import { TextAttributes } from "@opentui/core";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
@@ -23,11 +24,17 @@ const fetch = stubFetch((url) =>
       ? jsonResponse(fixtureJson)
       : jsonResponse({}, 404),
 );
-const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+const appCommands = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer);
+const appLayer = appCommands.pipe(
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
-type Look = { readonly theme: ThemeName; readonly colors: ColorDepth; readonly glyphs?: "rich" | "plain" };
+type Look = {
+  readonly theme: ThemeChoice;
+  readonly colors: ColorDepth;
+  readonly glyphs?: "rich" | "plain";
+  readonly terminalMode?: TerminalMode;
+};
 const FRESCO: Look = { theme: "fresco", colors: "truecolor" };
 
 const mountAt = (width: number, height: number, look: Look = FRESCO, spread = true) =>
@@ -262,6 +269,107 @@ describe("TUI themes", () => {
     const spans = await spansOfJohn3({ theme: "fresco", colors: "ansi16" });
     expect(spans.filter((s) => s.fg.intent === "rgb").map((s) => s.text)).toEqual([]);
     expect(spans.find((s) => s.text.includes("☞"))?.fg.intent).toBe("indexed");
+  });
+});
+
+describe("theme choice (ADR 0012)", () => {
+  const hexOf = (fg: { toInts(): number[] }) =>
+    "#" + fg.toInts().slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+  const spansOf = (app: Mounted) => app.setup.captureSpans().lines.flatMap((line) => line.spans);
+  const styleOf = (app: Mounted, needle: string) => {
+    const span = spansOf(app).find((s) => s.text.includes(needle))!;
+    return { intent: span.fg.intent, slot: span.fg.slot, hex: hexOf(span.fg), dim: (span.attributes & TextAttributes.DIM) !== 0 };
+  };
+
+  it("terminal: every token is a slot of the terminal's own palette, where the design puts it", async () => {
+    const spans = await runAt(
+      96,
+      32,
+      (app) =>
+        Effect.gen(function* () {
+          yield* openJohn3(app);
+          return {
+            rgb: spansOf(app).filter((s) => s.fg.intent === "rgb" && s.text.trim() !== "").map((s) => s.text),
+            cursor: styleOf(app, "☞"),
+            position: styleOf(app, "JHN·03·001"),
+            title: styleOf(app, "IOANNES · III"),
+            translation: styleOf(app, "Berean Standard Bible"),
+            rule: styleOf(app, "═"),
+            verse: styleOf(app, "He came to Jesus"),
+          };
+        }),
+      { theme: "terminal", colors: "truecolor" },
+    );
+    // No hex value at all, even on a truecolor terminal.
+    expect(spans.rgb).toEqual([]);
+    // Ghost: the signal slot. Shell: gold and lapis slots, stone is dimmed text.
+    expect([spans.cursor.intent, spans.cursor.slot]).toEqual(["indexed", 6]);
+    expect([spans.position.intent, spans.position.slot]).toEqual(["indexed", 6]);
+    expect([spans.title.intent, spans.title.slot]).toEqual(["indexed", 3]);
+    expect([spans.translation.intent, spans.translation.slot]).toEqual(["indexed", 4]);
+    expect([spans.rule.intent, spans.rule.dim]).toEqual(["default", true]);
+    expect([spans.verse.intent, spans.verse.dim]).toEqual(["default", false]);
+  });
+
+  it("auto draws Incunable on a light terminal", async () => {
+    const title = await runAt(96, 32, (app) => Effect.andThen(openJohn3(app), Effect.sync(() => styleOf(app, "IOANNES · III"))), {
+      theme: "auto",
+      colors: "truecolor",
+      terminalMode: "light",
+    });
+    expect(title.hex).toBe(PALETTES.incunable.gold);
+  });
+
+  it("a Theme command of the palette switches the colors at once and saves the choice", async () => {
+    const { before, after, saved } = await Effect.runPromise(
+      Effect.gen(function* () {
+        const app = yield* mountAt(96, 32, { theme: "terminal", colors: "truecolor" });
+        yield* openJohn3(app);
+        const before = styleOf(app, "IOANNES · III");
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        yield* app.typeText("fresco");
+        yield* frameWith(app, "Theme Fresco");
+        // "fresco" matches no book: the command is the only row.
+        yield* app.pressEnter;
+        yield* frameWith(app, "Nicodemus");
+        yield* app.settle;
+        const after = styleOf(app, "IOANNES · III");
+        const verbum = yield* Verbum;
+        let saved = yield* verbum.theme;
+        for (let i = 0; i < 100 && saved === undefined; i++) {
+          yield* Effect.sleep("20 millis");
+          saved = yield* verbum.theme;
+        }
+        return { before, after, saved };
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(appCommands.pipe(Layer.provideMerge(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))))),
+      ),
+    );
+    expect([before.intent, before.slot]).toEqual(["indexed", 3]);
+    expect(after.hex).toBe(PALETTES.fresco.gold);
+    expect(after.intent).toBe("rgb");
+    expect(saved).toBe("fresco");
+  });
+
+  it("the selected row of an overlay is reverse video in the terminal theme", async () => {
+    const selected = await runAt(
+      96,
+      32,
+      (app) =>
+        Effect.gen(function* () {
+          yield* openJohn3(app);
+          yield* app.pressKey("/");
+          yield* frameWith(app, "INDEX");
+          yield* app.typeText("john 3");
+          yield* frameWith(app, "John 3");
+          return spansOf(app).find((s) => s.text.includes("John 3") && (s.attributes & TextAttributes.INVERSE) !== 0);
+        }),
+      { theme: "terminal", colors: "truecolor" },
+    );
+    expect(selected).toBeDefined();
+    expect([selected!.fg.intent, selected!.fg.slot]).toEqual(["indexed", 6]);
   });
 });
 
@@ -625,7 +733,7 @@ describe("errors", () => {
   const offline = stubFetch(() => {
     throw new Error("connect ECONNREFUSED");
   });
-  const offlineLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+  const offlineLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer).pipe(
     Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(offline.httpLayer)))),
   );
   const openOffline = (width: number, height: number) =>
@@ -675,7 +783,7 @@ describe("errors", () => {
   // chapter that does not exist.
   it("n on the last chapter of a book keeps the chapter and says 'last chapter reached'", async () => {
     const john21 = stubFetch((url) => (url.endsWith("/JHN/21.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404)));
-    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer).pipe(
       Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(john21.httpLayer)))),
     );
     const result = await Effect.runPromise(

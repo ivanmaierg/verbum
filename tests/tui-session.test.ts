@@ -6,7 +6,7 @@ import { describe, it, expect } from "bun:test";
 import { Deferred, Effect, Layer } from "effect";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession, RememberTheme } from "@/tui/app/fetch-chapter";
 import { Verbum } from "@/core/verbum";
 import type { Session } from "@/core/protocol";
 import { PREFERENCES_FILE, jsonPreferencesStoreLayer, memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
@@ -35,7 +35,7 @@ const repoWith = (hold?: { chapter: number; gate: Deferred.Deferred<void> }) =>
       : answer;
   });
 
-const commands = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer);
+const commands = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer, RememberTheme.layer);
 
 const frameWith = (app: { render: Effect.Effect<string> }, text: string) =>
   Effect.gen(function* () {

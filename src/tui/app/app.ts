@@ -16,7 +16,7 @@ import {
 } from "@/tui/reader/reader-reducer";
 import { paginateFor } from "@/tui/reader/reader-layout";
 import { AppMessage, ReaderStateSchema } from "@/tui/app/messages";
-import { Session } from "@/core/protocol";
+import { Session, ThemeChoice } from "@/core/protocol";
 import {
   DEFAULT_TRANSLATION,
   favoritesToSave,
@@ -31,16 +31,19 @@ import {
   RememberFavorites,
   RememberRedLetter,
   RememberSession,
+  RememberTheme,
 } from "@/tui/app/fetch-chapter";
 import { messageForKey } from "@/tui/app/keys";
 import { maxKeysScroll } from "@/tui/app/keymap";
 import { keysCapacity } from "@/tui/app/overlay-view";
 import { readerView, screen, welcomeView } from "@/tui/app/view";
-import { themeFor } from "@/tui/theme/theme";
+import { themeFor, themeNameFor } from "@/tui/theme/theme";
+import { themeOfCommand } from "@/tui/reader/palette-items";
 import { GLYPHS } from "@/tui/chrome/chrome";
 import { ARRIVAL_TICKS, LOAD_TICK_MS, isLoadVisible } from "@/tui/chrome/loading";
 
-const ThemeNameSchema = Schema.Literals(["fresco", "incunable"]);
+// The terminal's theme mode: dark, light, or null when it does not say.
+const TerminalModeSchema = Schema.NullOr(Schema.Literals(["dark", "light"]));
 const ColorDepthSchema = Schema.Literals(["truecolor", "ansi256", "ansi16", "none"]);
 const GlyphModeSchema = Schema.Literals(["rich", "plain"]);
 
@@ -141,12 +144,15 @@ export function screenAfter(screen: "welcome" | "reader", prev: ReaderState, act
 export const App = OpenTui.component({
   name: "VerbumApp",
   // resume: the saved session, if any — the app then skips the welcome screen.
-  // theme and colors: what run-tui learned from the terminal (theme.ts).
+  // theme: the theme to start with (VERBUM_THEME, the saved choice, or the
+  // terminal theme). colors and terminalMode: what run-tui learned from the
+  // terminal (theme.ts). Without a terminalMode, auto draws Fresco.
   props: Schema.Struct({
     columns: Schema.Number,
     rows: Schema.Number,
     resume: Schema.NullOr(Session),
-    theme: ThemeNameSchema,
+    theme: ThemeChoice,
+    terminalMode: Schema.optionalKey(TerminalModeSchema),
     colors: ColorDepthSchema,
     glyphs: GlyphModeSchema,
     // false: no animation (VERBUM_NO_MOTION, or a terminal that is not interactive).
@@ -171,8 +177,10 @@ export const App = OpenTui.component({
     // The double page is allowed: a terminal of 156 columns or more then
     // shows two pages (reader-layout.ts).
     spread: Schema.Boolean,
-    // The theme (Fresco or Incunable) and the colors the terminal shows.
-    theme: ThemeNameSchema,
+    // The theme choice (a Theme command of the palette changes it), the
+    // terminal's mode (for auto) and the colors the terminal shows.
+    theme: ThemeChoice,
+    terminalMode: TerminalModeSchema,
     colors: ColorDepthSchema,
     // The glyph set: the design's, or the plain fallbacks (chrome.ts).
     glyphs: GlyphModeSchema,
@@ -200,6 +208,7 @@ export const App = OpenTui.component({
         rows: $.props.rows,
         spread: $.props.spread,
         theme: $.props.theme,
+        terminalMode: $.props.terminalMode ?? null,
         colors: $.props.colors,
         glyphs: $.props.glyphs,
         motion: $.props.motion,
@@ -219,6 +228,7 @@ export const App = OpenTui.component({
       rows: $.props.rows,
       spread: $.props.spread,
       theme: $.props.theme,
+      terminalMode: $.props.terminalMode ?? null,
       colors: $.props.colors,
       glyphs: $.props.glyphs,
       motion: $.props.motion,
@@ -243,14 +253,21 @@ export const App = OpenTui.component({
       const redLetter = turnsRedLetter ? !$.model.redLetter : $.model.redLetter;
       // Enter on the palette's Show keybindings command: the keys view opens.
       const opensKeys = action.type === "QuerySubmitted" && selectedPaletteCommand(prev) === "keys";
+      // Enter on a Theme command: the theme switches at once and is saved.
+      const chosenTheme = action.type === "QuerySubmitted" ? themeOfCommand(selectedPaletteCommand(prev)) : undefined;
       return $.evolve({
         screen: screenAfter($.model.screen, prev, action),
         reader: next,
         translation: translationAfter(next, $.model.translation),
         redLetter,
+        theme: chosenTheme ?? $.model.theme,
         keys: opensKeys ? { scroll: 0 } : $.model.keys,
         ...clockAfterKey(prev, next, $.model),
-      }).run(...commandsFor(prev, next), ...(turnsRedLetter ? [RememberRedLetter.make({ on: redLetter })] : []));
+      }).run(
+        ...commandsFor(prev, next),
+        ...(turnsRedLetter ? [RememberRedLetter.make({ on: redLetter })] : []),
+        ...(chosenTheme !== undefined ? [RememberTheme.make({ theme: chosenTheme })] : []),
+      );
     },
     SettledChapterFetch: ($, { action, translationId }) => {
       const prev = $.model.reader;
@@ -314,7 +331,7 @@ export const App = OpenTui.component({
     OpenTuiSubscription.onResize(({ width, height }) => AppMessage.ResizedTerminal({ columns: width, rows: height })),
   ],
   view: (h, model) => {
-    const theme = themeFor(model.theme, model.colors);
+    const theme = themeFor(themeNameFor(model.theme, model.terminalMode), model.colors);
     const size = { columns: model.columns, rows: model.rows, spread: model.spread };
     return screen(
       h,
