@@ -11,9 +11,13 @@ export { BookIdSchema, ReferenceSchema } from "@/domain/schemas";
 export { Session } from "@/application/ports/preferences-store";
 import { ReferenceSchema } from "@/domain/schemas";
 
+export const TextSpanSchema = Schema.Struct({ start: Schema.Number, end: Schema.Number });
+
 export const VerseSchema: Schema.Codec<Verse> = Schema.Struct({
   number: Schema.Number,
   text: Schema.String,
+  // The parts of the text that are the words of Jesus (red letter).
+  wordsOfJesus: Schema.optionalKey(Schema.Array(TextSpanSchema)),
 });
 
 export const ChapterSourceSchema = Schema.Literals(["memory", "disk", "network"]);

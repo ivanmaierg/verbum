@@ -7,7 +7,7 @@ import { Effect, Layer, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { BibleRepository } from "@/application/ports/bible-repository";
 import { ChapterNotFound, NetworkError, SchemaMismatch, RepoError } from "@/domain/errors";
-import type { Chapter, Verse } from "@/domain/passage";
+import type { Chapter, TextSpan, Verse } from "@/domain/passage";
 import type { BookId } from "@/domain/book-id";
 import { makeTranslationId, type Translation, type TranslationId } from "@/domain/translations";
 import {
@@ -23,16 +23,36 @@ const BASE_URL = "https://bible.helloao.org/api";
 
 const isTextItem = Schema.is(RawVerseTextItemSchema);
 
-// toVerseText — joins the text segments (plain strings and { text } items)
-// with one space. Every other item is skipped: { noteId } footnote refs
+// toVerse — joins the text segments (plain strings and { text } items) with
+// one space. Every other item is skipped: { noteId } footnote refs
 // (footnotes are out of v1 scope — R8, REQ-8), { lineBreak } breaks (the
 // lines join with a space), { heading } inline headings (not verse text),
 // and any shape verbum does not know.
-function toVerseText(items: RawVerse["content"]): string {
-  return items
-    .flatMap((x) => (typeof x === "string" ? [x] : isTextItem(x) ? [x.text] : []))
-    .join(" ")
-    .trim();
+// The segments marked wordsOfJesus become spans of the joined text; two
+// marked segments with nothing unmarked between them are one span.
+function toVerse(number: number, items: RawVerse["content"]): Verse {
+  const segments = items.flatMap((x) =>
+    typeof x === "string" ? [{ text: x, jesus: false }] : isTextItem(x) ? [{ text: x.text, jesus: x.wordsOfJesus === true }] : [],
+  );
+  const joined = segments.map((s) => s.text).join(" ");
+  const text = joined.trim();
+  // The offset of `text` inside `joined`: spans move by it and stay inside the text.
+  const shift = joined.length - joined.trimStart().length;
+  const spans: TextSpan[] = [];
+  let at = 0;
+  let previousWasJesus = false;
+  for (const segment of segments) {
+    const start = Math.max(0, at - shift);
+    const end = Math.min(text.length, at + segment.text.length - shift);
+    if (segment.jesus && end > start) {
+      const last = spans[spans.length - 1];
+      if (previousWasJesus && last !== undefined) spans[spans.length - 1] = { start: last.start, end };
+      else spans.push({ start, end });
+    }
+    previousWasJesus = segment.jesus;
+    at += segment.text.length + 1;
+  }
+  return spans.length === 0 ? { number, text } : { number, text, wordsOfJesus: spans };
 }
 
 const isRawVerse = Schema.is(RawVerseSchema);
@@ -67,7 +87,7 @@ export const makeHelloAoBibleRepository = Effect.gen(function* () {
       // inside a verse's content never drop it: toVerseText skips them.
       const verses: Verse[] = parsed.chapter.content
         .filter(isRawVerse)
-        .map((v) => ({ number: v.number, text: toVerseText(v.content) }));
+        .map((v) => toVerse(v.number, v.content));
 
       const result: Chapter = { translationId, book, chapter, verses, source: "network" };
       return result;
