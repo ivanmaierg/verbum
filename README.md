@@ -120,6 +120,15 @@ Full details, principles, and the test the roadmap must pass: [docs/roadmap.md](
 4. **house-rules.md** — skim before writing TypeScript.
 5. **decisions/** — open when you ask "why was it built this way?".
 
+## Credits
+
+The MIT licence covers verbum's code. The texts and the parts below come from others:
+
+- **Bible text** comes from the [Free Use Bible API](https://bible.helloao.org) by AO Lab. Each translation keeps its own licence and notice. The default, the Berean Standard Bible (BSB), is in the public domain. The captures in `docs/design/` and the test fixtures hold short passages of the BSB, the King James Version (public domain, except under the Crown's letters patent in the United Kingdom) and the World English Bible (public domain).
+- **Greek and Latin**: the Greek text of John 1:1 on the welcome screen and the Latin book names are ancient texts.
+- **The wordmark** `VERBVM` is drawn with the FIGlet font "ANSI Shadow" through [figlet.js](https://github.com/patorjk/figlet.js) (MIT). `src/cli/banner.ts` holds the drawn letters, not the font.
+- **The demo site** uses [xterm.js](https://xtermjs.org) (MIT) and a Button from [shadcn/ui](https://ui.shadcn.com) (MIT), restyled.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md): the setup, the git hooks and what they check. To report a vulnerability, see [SECURITY.md](SECURITY.md).
