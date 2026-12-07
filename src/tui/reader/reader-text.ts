@@ -2,30 +2,22 @@
 // shared by the view and tested without a terminal.
 
 import type { ReaderState } from "@/tui/reader/reader-reducer";
-import { HINT_SEPARATOR, displayWidth, fitHints } from "@/tui/reader/display-width";
+import { displayWidth } from "@/tui/reader/display-width";
+import { GLYPHS, type Glyphs } from "@/tui/chrome/chrome";
 
-export const PAGE_MAX_WIDTH = 70;
+export { truncateWidth } from "@/tui/reader/display-width";
 
-// boxWidth — the reading box is at most 70 columns, at least 40, and keeps a
-// 2-column margin on each side of the terminal.
-export function boxWidthFor(terminalColumns: number): number {
-  return Math.min(PAGE_MAX_WIDTH, Math.max(40, terminalColumns - 4));
-}
+// The page (the frieze, the verses and the HUD) is at most 76 columns, the
+// width of the approved mock; a narrower terminal gives it every column.
+export const PAGE_MAX_WIDTH = 76;
 
-export function titleFor(state: ReaderState): string {
-  switch (state.kind) {
-    case "awaiting":
-      return " verbum ";
-    case "loading":
-    case "loaded":
-    case "network-error":
-      return ` ${state.ref.book} ${state.ref.chapter} — ${state.translationName} `;
-  }
+export function pageWidthFor(terminalColumns: number): number {
+  return Math.min(PAGE_MAX_WIDTH, terminalColumns);
 }
 
 // hintsFor — the key hints of a state, least needed first: when the frame is
 // narrow, hints are dropped from the left (fitHints).
-export function hintsFor(state: ReaderState): string[] {
+export function hintsFor(state: ReaderState, glyphs: Glyphs = GLYPHS.rich): string[] {
   if (state.kind === "awaiting") {
     if (state.phase === "chapter") {
       return [`Pick a chapter — ${state.bookChosen?.displayName ?? ""}`];
@@ -44,7 +36,7 @@ export function hintsFor(state: ReaderState): string[] {
   }
   if (state.kind === "loaded") {
     if (state.translationPicker !== null) {
-      return ["type to filter", "↑↓ navigate", "Tab ★ favorite", "Enter select", "Esc dismiss"];
+      return ["type to filter", "↑↓ navigate", `Tab ${glyphs.star} favorite`, "Enter select", "Esc dismiss"];
     }
     if (state.versePicker !== null) {
       return ["Pick a verse", "↑↓ row", "←→ cell", "Tab accept", "Esc cancel"];
@@ -54,32 +46,10 @@ export function hintsFor(state: ReaderState): string[] {
   return ["/ palette", "q quit"];
 }
 
-// bottomTitleFor — the hints in the frame's bottom border. `width` is the
-// columns the border has for them; without it every hint is kept.
-export function bottomTitleFor(state: ReaderState, width = Number.POSITIVE_INFINITY): string {
-  const hints = hintsFor(state);
-  const line = fitHints(hints, width - 2);
-  // A single hint that does not fit (a long book name) is cut, not dropped.
-  const shown = line === "" && hints.length > 0 ? truncateWidth(hints[hints.length - 1]!, Math.max(0, width - 2)) : line;
-  return shown === "" ? "" : ` ${shown} `;
-}
-
-// truncateWidth — `text` cut to at most `width` columns, with an ellipsis.
-export function truncateWidth(text: string, width: number): string {
-  if (displayWidth(text) <= width) return text;
-  let out = "";
-  for (const ch of text) {
-    if (displayWidth(out + ch) > width - 1) break;
-    out += ch;
-  }
-  return width <= 0 ? "" : out + "…";
-}
-
-export { HINT_SEPARATOR };
-
-// Prefix layout matches docs/ui-sketches.md Reading view (line 122):
-//   "▶ 16 For God..." or "  16 For God..." — 5 chars before text, 5-space continuation.
-export const PREFIX_LEN = 5;
+// The verse prefix of the approved mock: four columns of margin, the manicule,
+// a blank column, the number in three columns, two blank columns. The text
+// and its continuation rows start at column 11.
+export const PREFIX_LEN = 11;
 export const CONTINUATION_INDENT = " ".repeat(PREFIX_LEN);
 
 export function wordWrap(text: string, width: number): string[] {
