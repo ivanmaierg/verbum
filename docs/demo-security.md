@@ -241,5 +241,5 @@ These need Ivan's Vercel account. Nothing here was verified.
 
 - Everything in the list above.
 - The browser terminal's swallowed sequences have no automated browser test.
-- Docker was not used, so nothing ran on Linux locally. The bridge and verbum ran on macOS.
+- On Linux only the tests of the bridge and of the server ran (69 tests in a container, arm64, and the full site job in CI on x64). verbum's TUI did not run on Linux in Part 1: the local browser run was on macOS.
 - During one local browser run, keys arrived in the terminal that the test did not send. The browser was shared with other tools on this machine and its pages were closed several times from outside. Later runs used a private headless Chrome and showed no such keys. The cause was not found.

@@ -181,16 +181,17 @@ describe("the terminal bridge", () => {
     expect(readFileSync(counter, "utf8")).toBe("x");
   });
 
+  // The program kills itself (a crash without a core dump, which can take seconds on Linux).
   it("when the program crashes: the same, and no shell or other program takes its place", async () => {
     const counter = join(scratch, "starts-crash");
-    const crash = program("crash.js", `require("fs").appendFileSync(${JSON.stringify(counter)}, "x"); process.stdout.write("ready\\n"); setTimeout(() => process.abort(), 50);`);
+    const crash = program("crash.js", `require("fs").appendFileSync(${JSON.stringify(counter)}, "x"); process.stdout.write("ready\\n"); setTimeout(() => process.kill(process.pid, "SIGKILL"), 50);`);
     const b = bridge({ program: [crash] });
     const c = await connect(b.port, auth());
     expect((await c.closed).code).toBe(CLOSE.programEnded);
     expect(await b.done).toBe("the program ended");
     expect(readFileSync(counter, "utf8")).toBe("x");
     expect(c.text()).not.toMatch(/\$ |sh-|bash/);
-  });
+  }, 15_000);
 
   it("when the client disconnects: the program is ended and the bridge is done", async () => {
     const pidFile = join(scratch, "pid-disconnect");
