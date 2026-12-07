@@ -8,7 +8,6 @@ import type { OpenTui } from "@effect/ui-opentui";
 import { BANNER_ACCENT_LINES, BANNER_DIM_LINES, BANNER_WIDTH } from "@/cli/banner";
 import { GENESIS_1_1_TEXT, JOHN_3_16_TEXT, WELCOME_VERSION } from "@/cli/welcome-content";
 import { SPINNER_FRAMES } from "@/cli/loading";
-import { ACCENT_HEX } from "@/presentation/colors";
 import type { Verse } from "@/domain/passage";
 import type { ReaderState, TranslationPickerSubState } from "@/tui/reader/reader-reducer";
 import {
@@ -31,24 +30,40 @@ import {
 } from "@/tui/reader/reader-layout";
 import { AppMessage } from "@/tui/app/messages";
 import type { DimmedPage } from "@/tui/app/session";
+import type { Theme } from "@/tui/theme/theme";
 
 type H = OpenTui.H<AppMessage>;
 
 // The terminal size every view fits.
 export type ScreenSize = { readonly columns: number; readonly rows: number };
 
-const DIM = TextAttributes.DIM;
-
 // Base text is the terminal's own foreground, never a fixed color (defect A1:
-// OpenTUI's default is white, which a light terminal cannot show).
+// OpenTUI's default is white, which a light terminal cannot show). Every
+// other color is a token of the theme (theme.ts).
 const TEXT = RGBA.defaultForeground();
-const plain = { fg: TEXT };
-const dim = { fg: TEXT, attributes: DIM };
-const accent = (on: boolean) => (on ? { fg: ACCENT_HEX } : {});
+const plain = { fg: TEXT, attributes: TextAttributes.NONE };
+// signalIf — the signal (ghost) color for what has the focus, plain otherwise.
+const signalIf = (t: Theme, on: boolean) => (on ? t.signal : plain);
 
 const text = (h: H) => h.text.style(plain);
-const dimText = (h: H, s: string) => h.text.style(dim).children(s);
+const dimText = (h: H, t: Theme, s: string) => h.text.style(t.dim).children(s);
 const blankRow = (h: H) => text(h).children(" ");
+
+// screen — the root of every view. Behind the content it lays a backdrop of
+// spaces in the terminal's default foreground: OpenTUI's empty cells carry a
+// white rgb foreground, and a terminal without truecolor (or with NO_COLOR)
+// must not receive an rgb escape, even for a blank cell.
+export const screen = (
+  h: H,
+  size: ScreenSize,
+  content: ReturnType<typeof welcomeView> | ReturnType<typeof readerView>,
+) =>
+  h.box.style({ flexDirection: "column", flexGrow: 1 }).children(
+    h.text
+      .style({ ...plain, position: "absolute", top: 0, left: 0, width: size.columns, height: size.rows, zIndex: -1 })
+      .children(Array.from({ length: size.rows }, () => " ".repeat(size.columns)).join("\n")),
+    content,
+  );
 
 // ─── Welcome ──────────────────────────────────────────────────────────────────
 
@@ -86,16 +101,16 @@ export function bookVerseRows(left: string, right: string): Array<readonly [stri
   ]);
 }
 
-const verseRow = (h: H, left: string, right: string) =>
+const verseRow = (h: H, t: Theme, left: string, right: string) =>
   text(h).children(
-    h.span.style({ attributes: DIM }).children("│  "),
+    h.span.style(t.stone).children("│  "),
     left,
-    h.span.style({ attributes: DIM }).children("│  "),
+    h.span.style(t.stone).children("│  "),
     right,
-    h.span.style({ attributes: DIM }).children("│"),
+    h.span.style(t.stone).children("│"),
   );
 
-export function welcomeView(h: H, size: ScreenSize) {
+export function welcomeView(h: H, t: Theme, size: ScreenSize) {
   // The wordmark, its version and the hint take 10 rows; the book is shown
   // only in a terminal that has room for it.
   const showBook = size.columns >= BOOK_WIDTH && size.rows >= 10 + BOOK_ROWS;
@@ -103,26 +118,26 @@ export function welcomeView(h: H, size: ScreenSize) {
   return h.box.style({ flexDirection: "column" }).children(
     ...BANNER_DIM_LINES.map((dimLine, i) =>
       text(h).children(
-        h.span.style({ attributes: DIM }).children(dimLine),
-        h.span.style({ fg: ACCENT_HEX }).children(BANNER_ACCENT_LINES[i] ?? ""),
+        h.span.style(t.dim).children(dimLine),
+        h.span.style(t.gold).children(BANNER_ACCENT_LINES[i] ?? ""),
       ),
     ),
-    dimText(h, WELCOME_VERSION.padStart(BANNER_WIDTH)),
+    dimText(h, t, WELCOME_VERSION.padStart(BANNER_WIDTH)),
     blankRow(h),
     ...(showBook
       ? [
-          dimText(h, TOP_EDGE),
-          dimText(h, REF_ROW),
-          dimText(h, UNDERLINE),
-          ...bookVerseRows(GENESIS_1_1_TEXT, JOHN_3_16_TEXT).map(([l, r]) => verseRow(h, l, r)),
-          dimText(h, BLANK_INNER),
-          dimText(h, BOTTOM_EDGE),
-          dimText(h, SHADOW),
-          ...RIBBON.map((line) => dimText(h, line)),
+          h.text.style(t.stone).children(TOP_EDGE),
+          h.text.style(t.stone).children(REF_ROW),
+          h.text.style(t.stone).children(UNDERLINE),
+          ...bookVerseRows(GENESIS_1_1_TEXT, JOHN_3_16_TEXT).map(([l, r]) => verseRow(h, t, l, r)),
+          h.text.style(t.stone).children(BLANK_INNER),
+          h.text.style(t.stone).children(BOTTOM_EDGE),
+          h.text.style(t.stone).children(SHADOW),
+          ...RIBBON.map((line) => h.text.style(t.stone).children(line)),
           blankRow(h),
         ]
       : []),
-    dimText(h, hint),
+    dimText(h, t, hint),
   );
 }
 
@@ -130,7 +145,7 @@ export function welcomeView(h: H, size: ScreenSize) {
 
 // numberGrid — the chapter or verse picker. When the grid has more rows than
 // `capacity`, it shows the rows around the selection.
-const numberGrid = (h: H, items: readonly number[], selectedIndex: number, capacity: number) => {
+const numberGrid = (h: H, t: Theme, items: readonly number[], selectedIndex: number, capacity: number) => {
   const colWidth = String(items[items.length - 1] ?? 0).length + 1;
   const rows = numberGridRows(items);
   const first = windowStart(Math.floor(Math.max(selectedIndex, 0) / GRID_COLUMNS), rows.length, capacity);
@@ -140,7 +155,7 @@ const numberGrid = (h: H, items: readonly number[], selectedIndex: number, capac
         ...row.map((num, colIdx) => {
           const selected = (first + i) * GRID_COLUMNS + colIdx === selectedIndex;
           const label = String(num).padEnd(colWidth);
-          return h.span.style(accent(selected)).children(selected ? `▶${label}` : ` ${label}`);
+          return h.span.style(signalIf(t, selected)).children(selected ? `▶${label}` : ` ${label}`);
         }),
       ),
     ),
@@ -149,9 +164,9 @@ const numberGrid = (h: H, items: readonly number[], selectedIndex: number, capac
 
 const input = (h: H) => h.input.style({ textColor: TEXT, focusedTextColor: TEXT, cursorColor: TEXT });
 
-const paletteBody = (h: H, state: Extract<ReaderState, { kind: "awaiting" }>, innerRows: number) =>
+const paletteBody = (h: H, t: Theme, state: Extract<ReaderState, { kind: "awaiting" }>, innerRows: number) =>
   h.box.style({ flexDirection: "column" }).children(
-    dimText(h, "  Type a reference, press Enter"),
+    dimText(h, t, "  Type a reference, press Enter"),
     blankRow(h),
     h.box.style({ width: 50, marginLeft: 2 }).children(
       input(h)
@@ -165,16 +180,16 @@ const paletteBody = (h: H, state: Extract<ReaderState, { kind: "awaiting" }>, in
     state.parseError !== null && text(h).children(`  ⚠ couldn't parse "${state.query}"`),
     state.phase === "chapter"
       ? // Above the grid: the hint, a blank row, the input and the grid's margin.
-        numberGrid(h, state.chapters, state.selectedIndex, innerRows - 4 - (state.parseError !== null ? 1 : 0))
+        numberGrid(h, t, state.chapters, state.selectedIndex, innerRows - 4 - (state.parseError !== null ? 1 : 0))
       : state.suggestions.length > 0 &&
           h.box.style({ flexDirection: "column", marginTop: 1, marginLeft: 2 }).children(
             ...state.suggestions.map((s, i) => {
               const selected = i === state.selectedIndex;
               return text(h).children(
-                h.span.style(accent(selected)).children(selected ? "▶ " : "  "),
-                h.span.style(accent(selected)).children(s.displayName),
+                h.span.style(signalIf(t, selected)).children(selected ? "▶ " : "  "),
+                h.span.style(signalIf(t, selected)).children(s.displayName),
                 "  ",
-                h.span.style({ attributes: DIM }).children(s.canonical),
+                h.span.style(t.dim).children(s.canonical),
               );
             }),
           ),
@@ -194,12 +209,13 @@ export function pickerColumns(inner: number): { readonly name: number; readonly 
 // right border in place (defect A5).
 const translationPicker = (
   h: H,
+  t: Theme,
   picker: TranslationPickerSubState,
   currentId: string,
   inner: number,
   innerRows: number,
 ) => {
-  if (picker.status === "loading") return dimText(h, "  Loading translations…");
+  if (picker.status === "loading") return dimText(h, t, "  Loading translations…");
   if (picker.status === "error") return text(h).children("  ⚠ could not load translations — Esc to dismiss");
   // The row starts after a 2-column margin and stops 2 columns before the border.
   const columns = pickerColumns(inner - 4);
@@ -217,17 +233,17 @@ const translationPicker = (
         .on("enter", AppMessage.DispatchedReaderAction({ action: { type: "TranslationPickerAccepted" } })),
     ),
     h.box.style({ flexDirection: "column", marginLeft: 2 }).children(
-      ...picker.visibleItems.slice(first, first + capacity).map((t, i) => {
+      ...picker.visibleItems.slice(first, first + capacity).map((item, i) => {
         const selected = first + i === picker.selectedIndex;
-        // Favorites come first (the reducer orders them) and carry a star.
-        const favorite = picker.favorites.includes(t.id);
-        const name = t.id === currentId ? `${t.name} (current)` : t.name;
+        // Favorites come first (the reducer orders them) and carry a gold star.
+        const favorite = picker.favorites.includes(item.id);
+        const name = item.id === currentId ? `${item.name} (current)` : item.name;
         return text(h).children(
-          h.span.style(accent(selected)).children(selected ? "▶ " : "  "),
-          h.span.style({ fg: ACCENT_HEX }).children(favorite ? "★ " : "  "),
-          h.span.style(accent(selected)).children(fitWidth(name, columns.name)),
+          h.span.style(signalIf(t, selected)).children(selected ? "▶ " : "  "),
+          h.span.style(t.gold).children(favorite ? "★ " : "  "),
+          h.span.style(signalIf(t, selected)).children(fitWidth(name, columns.name)),
           "  ",
-          h.span.style({ attributes: DIM }).children(fitWidth(t.languageEnglishName, columns.language)),
+          h.span.style(t.dim).children(fitWidth(item.languageEnglishName, columns.language)),
         );
       }),
     ),
@@ -236,15 +252,15 @@ const translationPicker = (
 
 const loadedBody = (
   h: H,
+  t: Theme,
   pageVerses: readonly Verse[],
   cursorIndex: number,
   pageStartIndex: number,
   wrapWidth: number,
-  // dim: the page is the previous chapter, kept on screen while the next one
-  // loads (Ivan, 2026-12-06): everything dim, no cursor accent.
+  // dimmed: the page is the previous chapter, kept on screen while the next
+  // one loads (Ivan, 2026-12-06): everything in the dim token, no cursor.
   dimmed = false,
 ) => {
-  const lineStyle = (on: boolean) => (dimmed ? { attributes: DIM } : on ? { fg: ACCENT_HEX } : {});
   return h.box.style({ flexDirection: "column", paddingTop: 1, paddingBottom: 1 }).children(
     ...pageVerses.flatMap((v, i) => {
       const focused = pageStartIndex + i === cursorIndex;
@@ -252,13 +268,15 @@ const loadedBody = (
         text(h).children(
           ...(lineIdx === 0
             ? [
+                // Focus is the marker and the verse number in the signal
+                // color. The verse text is never decorated.
+                h.span.style(focused && !dimmed ? t.signal : t.dim).children(focused ? "▶" : " "),
                 h.span
-                  .style(focused && !dimmed ? { fg: ACCENT_HEX } : { attributes: DIM })
-                  .children(focused ? "▶" : " "),
-                h.span.style({ attributes: DIM }).children(`${String(v.number).padStart(3)} `),
+                  .style(focused && !dimmed ? t.signal : t.dim)
+                  .children(`${String(v.number).padStart(3)} `),
               ]
             : [h.span.children(CONTINUATION_INDENT)]),
-          h.span.style(lineStyle(focused)).children(line),
+          h.span.style(dimmed ? t.dim : plain).children(line),
         ),
       );
       // Blank row between verses (not after the last) — the sketch's vertical rhythm.
@@ -269,6 +287,7 @@ const loadedBody = (
 
 const readerBody = (
   h: H,
+  t: Theme,
   state: ReaderState,
   frame: number,
   size: ScreenSize,
@@ -283,13 +302,13 @@ const readerBody = (
     verses.slice(start, pageEndFrom(verses, start, wrapWidth, bodyRows));
   switch (state.kind) {
     case "awaiting":
-      return paletteBody(h, state, innerRows);
+      return paletteBody(h, t, state, innerRows);
     case "loading":
       if (dimmed !== null) {
         const { passage, cursorIndex, pageStartIndex } = dimmed;
-        return loadedBody(h, page(passage.verses, pageStartIndex), cursorIndex, pageStartIndex, wrapWidth, true);
+        return loadedBody(h, t, page(passage.verses, pageStartIndex), cursorIndex, pageStartIndex, wrapWidth, true);
       }
-      return dimText(h, `  ${SPINNER_FRAMES[frame % SPINNER_FRAMES.length]} loading…`);
+      return dimText(h, t, `  ${SPINNER_FRAMES[frame % SPINNER_FRAMES.length]} loading…`);
     case "network-error":
       return text(h).children(
         state.reason._tag === "ChapterNotFound"
@@ -299,17 +318,18 @@ const readerBody = (
     case "loaded": {
       const { passage, cursorIndex, pageStartIndex, versePicker } = state;
       if (state.translationPicker !== null) {
-        return translationPicker(h, state.translationPicker, state.translationId, boxWidth - 2, innerRows);
+        return translationPicker(h, t, state.translationPicker, state.translationId, boxWidth - 2, innerRows);
       }
       if (versePicker !== null) {
         return numberGrid(
           h,
+          t,
           Array.from({ length: passage.verses.length }, (_, i) => i + 1),
           versePicker.selectedIndex,
           innerRows - 1,
         );
       }
-      return loadedBody(h, page(passage.verses, pageStartIndex), cursorIndex, pageStartIndex, wrapWidth);
+      return loadedBody(h, t, page(passage.verses, pageStartIndex), cursorIndex, pageStartIndex, wrapWidth);
     }
   }
 };
@@ -318,6 +338,7 @@ const readerBody = (
 // border, which carries the key hints, is always the last row (defect A2).
 export function readerView(
   h: H,
+  t: Theme,
   state: ReaderState,
   frame: number,
   size: ScreenSize,
@@ -333,13 +354,14 @@ export function readerView(
         .style({
           border: true,
           borderStyle: "single",
-          borderColor: TEXT,
+          // Frames are stone; without colors, the terminal's own foreground.
+          borderColor: t.stone.fg,
           title: truncateWidth(titleFor(state), titleWidth),
           bottomTitle: bottomTitleFor(state, titleWidth),
           width: boxWidth,
           flexGrow: 1,
           overflow: "hidden",
         })
-        .children(readerBody(h, state, frame, size, dimmed)),
+        .children(readerBody(h, t, state, frame, size, dimmed)),
     );
 }

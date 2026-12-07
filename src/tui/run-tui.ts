@@ -1,11 +1,15 @@
 // Why: the TUI entry. It checks the terminal first (same rules and messages as
-// before), then runs the Effect UI app on the OpenTUI host. OpenTuiHost.run
-// owns the renderer and returns when it is destroyed: `q`, Ctrl+C or an exit
+// before), then runs the Effect UI app on the OpenTUI host. It owns the
+// renderer, so it can ask the terminal for its theme mode before the first
+// frame; it returns when the renderer is destroyed: `q`, Ctrl+C or an exit
 // signal. Does NOT call process.exit — that's the entry point's job.
 
 import { appendFileSync } from "node:fs";
-import { Effect, Layer, Logger, References } from "effect";
+import { Deferred, Effect, Exit, Layer, Logger, References } from "effect";
+import { Renderer } from "effect/ui";
+import { createCliRenderer } from "@opentui/core";
 import { OpenTuiHost } from "@effect/ui-opentui";
+import { colorDepthFor, themeNameFor } from "@/tui/theme/theme";
 import { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
 import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
@@ -43,6 +47,10 @@ export function widthMethodOverride(env: Record<string, string | undefined>): st
   return !forced && multiplexer ? "OPENTUI_FORCE_WCWIDTH" : undefined;
 }
 
+// How long the first frame waits for the terminal to report its theme mode.
+// A terminal that answers its start-up queries without one does not wait.
+export const THEME_MODE_WAIT_MS = 200;
+
 export const MIN_COLUMNS = 60;
 export const MIN_ROWS = 20;
 
@@ -79,12 +87,39 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
   const program = Effect.gen(function* () {
     const verbum = yield* Verbum;
     const resume = (yield* verbum.lastSession) ?? null;
-    yield* OpenTuiHost.run(App, {
-      columns: process.stdout.columns ?? MIN_COLUMNS,
-      rows: process.stdout.rows ?? MIN_ROWS,
-      resume,
-    });
-  });
+    const destroyed = yield* Deferred.make<void>();
+    const renderer = yield* Effect.acquireRelease(
+      Effect.promise(() => createCliRenderer({ onDestroy: () => Deferred.doneUnsafe(destroyed, Exit.void) })),
+      (r) =>
+        Effect.promise(async () => {
+          if (!r.isDestroyed) r.destroy();
+          await r.closed;
+        }),
+    );
+    // Fresco for a dark terminal, Incunable for a light one. VERBUM_THEME
+    // overrides the terminal, so nothing waits for it.
+    const override = process.env.VERBUM_THEME;
+    const mode =
+      override === undefined || override === ""
+        ? yield* Effect.promise(() => renderer.waitForThemeMode(THEME_MODE_WAIT_MS))
+        : null;
+    const theme = themeNameFor({ mode, override });
+    const colors = colorDepthFor(process.env);
+    // With VERBUM_DEBUG_LOG, the trace says why this theme was chosen.
+    yield* Effect.logDebug("theme chosen", { theme, colors, terminalMode: mode, override: override ?? null });
+    yield* Renderer.mount(
+      App,
+      {
+        columns: process.stdout.columns ?? MIN_COLUMNS,
+        rows: process.stdout.rows ?? MIN_ROWS,
+        resume,
+        theme,
+        colors,
+      },
+      renderer.root,
+    ).pipe(Effect.provide(OpenTuiHost.layerFromRenderer(renderer)));
+    yield* Deferred.await(destroyed);
+  }).pipe(Effect.scoped);
 
   await Effect.runPromise(
     program.pipe(

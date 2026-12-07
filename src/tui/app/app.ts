@@ -21,7 +21,11 @@ import {
 } from "@/tui/app/session";
 import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
 import { messageForKey } from "@/tui/app/keys";
-import { readerView, welcomeView } from "@/tui/app/view";
+import { readerView, screen, welcomeView } from "@/tui/app/view";
+import { themeFor } from "@/tui/theme/theme";
+
+const ThemeNameSchema = Schema.Literals(["fresco", "incunable"]);
+const ColorDepthSchema = Schema.Literals(["truecolor", "ansi256", "ansi16", "none"]);
 
 const sameLoad = (s: ReaderState, ref: { book: string; chapter: number }, translationId: string) =>
   s.kind === "loading" &&
@@ -75,7 +79,14 @@ const commandsFor = (prev: ReaderState, next: ReaderState) => {
 export const App = OpenTui.component({
   name: "VerbumApp",
   // resume: the saved session, if any — the app then skips the welcome screen.
-  props: Schema.Struct({ columns: Schema.Number, rows: Schema.Number, resume: Schema.NullOr(Session) }),
+  // theme and colors: what run-tui learned from the terminal (theme.ts).
+  props: Schema.Struct({
+    columns: Schema.Number,
+    rows: Schema.Number,
+    resume: Schema.NullOr(Session),
+    theme: ThemeNameSchema,
+    colors: ColorDepthSchema,
+  }),
   model: Schema.Struct({
     screen: Schema.Literals(["welcome", "reader"]),
     reader: ReaderStateSchema,
@@ -87,6 +98,9 @@ export const App = OpenTui.component({
     // The terminal size: the views fit it, and the chapter pages follow it.
     columns: Schema.Number,
     rows: Schema.Number,
+    // The theme (Fresco or Incunable) and the colors the terminal shows.
+    theme: ThemeNameSchema,
+    colors: ColorDepthSchema,
   }),
   message: AppMessage,
 }).make({
@@ -101,6 +115,8 @@ export const App = OpenTui.component({
         spinnerFrame: 0,
         columns: $.props.columns,
         rows: $.props.rows,
+        theme: $.props.theme,
+        colors: $.props.colors,
       });
     }
     const reader = resumeState(resume);
@@ -112,6 +128,8 @@ export const App = OpenTui.component({
       spinnerFrame: 0,
       columns: $.props.columns,
       rows: $.props.rows,
+      theme: $.props.theme,
+      colors: $.props.colors,
     }).run(FetchChapter.make({ ref: resume.ref, translationId: resume.translationId }));
   },
   update: {
@@ -157,8 +175,15 @@ export const App = OpenTui.component({
       ),
     OpenTuiSubscription.onResize(({ width, height }) => AppMessage.ResizedTerminal({ columns: width, rows: height })),
   ],
-  view: (h, model) =>
-    model.screen === "welcome"
-      ? welcomeView(h, { columns: model.columns, rows: model.rows })
-      : readerView(h, model.reader, model.spinnerFrame, { columns: model.columns, rows: model.rows }, model.dimmed),
+  view: (h, model) => {
+    const theme = themeFor(model.theme, model.colors);
+    const size = { columns: model.columns, rows: model.rows };
+    return screen(
+      h,
+      size,
+      model.screen === "welcome"
+        ? welcomeView(h, theme, size)
+        : readerView(h, theme, model.reader, model.spinnerFrame, size, model.dimmed),
+    );
+  },
 });

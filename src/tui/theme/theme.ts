@@ -1,0 +1,190 @@
+// Why: the visual identity has one token set and two themes (ADR 0012).
+// Fresco is for a dark terminal, Incunable for a light one. verbum never
+// paints the background and never forces a base text color: `text` is the
+// terminal's default foreground. Every other token is a hue chosen for
+// contrast on that kind of terminal.
+//
+// Shell tokens draw structure and identity (stone, dim, gold, lapis, rubric).
+// Ghost tokens mark what is alive (signal, amber). `signal` is the successor
+// of the single `accent` token.
+
+import { RGBA, TextAttributes } from "@opentui/core";
+
+export type ThemeName = "fresco" | "incunable";
+
+// How many colors the terminal can show. `none` is NO_COLOR or a dumb
+// terminal: structure then comes from attributes and glyphs.
+export type ColorDepth = "truecolor" | "ansi256" | "ansi16" | "none";
+
+export const TOKEN_NAMES = ["stone", "dim", "gold", "lapis", "rubric", "signal", "amber"] as const;
+export type TokenName = (typeof TOKEN_NAMES)[number];
+
+// The measured hex values (design round 2). Every text color is 4.2:1 or
+// better on the backgrounds tested.
+export const PALETTES: Record<ThemeName, Record<TokenName, string>> = {
+  fresco: {
+    stone: "#a08e72", // rules, frames
+    dim: "#978c7a", // hints, labels
+    gold: "#d9b24c", // identity: wordmark end, book title, favorite star, verse numbers
+    lapis: "#8eaaf5", // translation name and code
+    rubric: "#e59a80", // red letter, only when the option is on
+    signal: "#5fe8d2", // cursor, focus, selection, live state
+    amber: "#f2a93b", // warnings, network state
+  },
+  incunable: {
+    stone: "#857052",
+    dim: "#6f634a",
+    gold: "#7d5a0c",
+    lapis: "#2a4b9b",
+    rubric: "#a8321e",
+    signal: "#00665f",
+    amber: "#8f5100",
+  },
+};
+
+// The terminal backgrounds the palettes were measured on.
+export const TESTED_BACKGROUNDS: Record<ThemeName, readonly string[]> = {
+  fresco: ["#1e1e1e", "#17130f"],
+  incunable: ["#ffffff", "#efe6d2"],
+};
+
+// The 16-color slot of every token: bright colors on a dark terminal, normal
+// colors on a light one. stone and dim have no slot: they are the default
+// foreground with the DIM attribute.
+const ANSI16: Record<ThemeName, Record<Exclude<TokenName, "stone" | "dim">, number>> = {
+  fresco: { gold: 11, lapis: 12, rubric: 9, signal: 14, amber: 3 },
+  incunable: { gold: 3, lapis: 4, rubric: 1, signal: 6, amber: 3 },
+};
+
+// What a token means when there is no color at all.
+const NO_COLOR_ATTRIBUTES: Record<TokenName, number> = {
+  stone: TextAttributes.DIM,
+  dim: TextAttributes.DIM,
+  gold: TextAttributes.BOLD,
+  lapis: TextAttributes.NONE,
+  rubric: TextAttributes.ITALIC,
+  signal: TextAttributes.BOLD,
+  amber: TextAttributes.BOLD,
+};
+
+// A style a view spreads into an element or a span.
+export interface TokenStyle {
+  readonly fg: RGBA;
+  readonly attributes: number;
+}
+
+export interface Theme extends Record<TokenName, TokenStyle> {
+  readonly name: ThemeName;
+  readonly depth: ColorDepth;
+  // Base text: the terminal's default foreground, never a fixed color.
+  readonly text: TokenStyle;
+  // The selected row of a list: the signal color as the background. Without
+  // colors it is the INVERSE attribute.
+  readonly selection: { readonly fg: RGBA; readonly bg?: RGBA; readonly attributes: number };
+}
+
+const hexToInts = (hex: string): [number, number, number] => {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+// The 256-color palette's 6x6x6 cube and its grey ramp.
+const CUBE_LEVELS = [0, 95, 135, 175, 215, 255];
+
+// nearestAnsi256 — the slot (16-255) closest to `hex`.
+export function nearestAnsi256(hex: string): number {
+  const [r, g, b] = hexToInts(hex);
+  const level = (v: number) =>
+    CUBE_LEVELS.reduce((best, l, i) => (Math.abs(l - v) < Math.abs(CUBE_LEVELS[best]! - v) ? i : best), 0);
+  const [ri, gi, bi] = [level(r), level(g), level(b)];
+  const cube = { slot: 16 + 36 * ri + 6 * gi + bi, rgb: [CUBE_LEVELS[ri]!, CUBE_LEVELS[gi]!, CUBE_LEVELS[bi]!] };
+  const greyIndex = Math.max(0, Math.min(23, Math.round(((r + g + b) / 3 - 8) / 10)));
+  const greyValue = 8 + 10 * greyIndex;
+  const grey = { slot: 232 + greyIndex, rgb: [greyValue, greyValue, greyValue] };
+  const distance = (c: { rgb: number[] }) => (c.rgb[0]! - r) ** 2 + (c.rgb[1]! - g) ** 2 + (c.rgb[2]! - b) ** 2;
+  return distance(grey) < distance(cube) ? grey.slot : cube.slot;
+}
+
+// contrastRatio — WCAG 2 contrast between two hex colors (1 to 21).
+export function contrastRatio(a: string, b: string): number {
+  const luminance = (hex: string) => {
+    const [r, g, bl] = hexToInts(hex).map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const DEFAULT_FG = RGBA.defaultForeground();
+
+function tokenStyle(name: ThemeName, depth: ColorDepth, token: TokenName): TokenStyle {
+  const hex = PALETTES[name][token];
+  switch (depth) {
+    case "truecolor":
+      return { fg: RGBA.fromHex(hex), attributes: TextAttributes.NONE };
+    case "ansi256":
+      return { fg: RGBA.fromIndex(nearestAnsi256(hex), hex), attributes: TextAttributes.NONE };
+    case "ansi16":
+      return token === "stone" || token === "dim"
+        ? { fg: DEFAULT_FG, attributes: TextAttributes.DIM }
+        : { fg: RGBA.fromIndex(ANSI16[name][token], hex), attributes: TextAttributes.NONE };
+    case "none":
+      return { fg: DEFAULT_FG, attributes: NO_COLOR_ATTRIBUTES[token] };
+  }
+}
+
+function buildTheme(name: ThemeName, depth: ColorDepth): Theme {
+  const tokens = Object.fromEntries(TOKEN_NAMES.map((t) => [t, tokenStyle(name, depth, t)])) as Record<
+    TokenName,
+    TokenStyle
+  >;
+  const selection =
+    depth === "none"
+      ? { fg: DEFAULT_FG, attributes: TextAttributes.INVERSE }
+      : // The terminal's background color is not known, so the selected row
+        // swaps the signal color into the background with INVERSE.
+        { fg: tokens.signal.fg, attributes: TextAttributes.INVERSE };
+  return {
+    name,
+    depth,
+    text: { fg: DEFAULT_FG, attributes: TextAttributes.NONE },
+    selection,
+    ...tokens,
+  };
+}
+
+const built = new Map<string, Theme>();
+
+// themeFor — the theme for a terminal: built once per name and depth.
+export function themeFor(name: ThemeName, depth: ColorDepth): Theme {
+  const key = `${name}/${depth}`;
+  const cached = built.get(key);
+  if (cached !== undefined) return cached;
+  const theme = buildTheme(name, depth);
+  built.set(key, theme);
+  return theme;
+}
+
+// themeNameFor — Fresco for a dark terminal, Incunable for a light one.
+// `override` is VERBUM_THEME (for testing); a value that is not a theme is
+// ignored. A terminal that does not report its mode gets Fresco.
+export function themeNameFor(input: { mode: "dark" | "light" | null; override?: string | undefined }): ThemeName {
+  const override = input.override?.toLowerCase();
+  if (override === "fresco" || override === "incunable") return override;
+  return input.mode === "light" ? "incunable" : "fresco";
+}
+
+// colorDepthFor — the colors the terminal shows, from its environment.
+// NO_COLOR with any non-empty value turns colors off (https://no-color.org).
+export function colorDepthFor(env: Record<string, string | undefined>): ColorDepth {
+  if (env.NO_COLOR !== undefined && env.NO_COLOR !== "") return "none";
+  const term = env.TERM ?? "";
+  if (term === "dumb") return "none";
+  const colorterm = (env.COLORTERM ?? "").toLowerCase();
+  if (colorterm === "truecolor" || colorterm === "24bit") return "truecolor";
+  if (term.includes("256color")) return "ansi256";
+  return "ansi16";
+}
