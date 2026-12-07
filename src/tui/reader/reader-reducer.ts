@@ -189,7 +189,9 @@ const handlers = {
     // Commands. Quit is run by the app (the reducer has no way to exit).
     // Red letter is an option of the app: the palette closes, and the app
     // turns the option.
-    if (item.id === "red-letter") return s.returnTo ?? s;
+    // Show keybindings is the app's too: the palette closes, and the app
+    // opens the keys view.
+    if (item.id === "red-letter" || item.id === "keys") return s.returnTo ?? s;
     if (item.id === "switch-translation" && s.returnTo?.kind === "loaded") {
       return {
         ...s.returnTo,

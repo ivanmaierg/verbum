@@ -11,6 +11,7 @@ import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import { displayWidth } from "@/tui/reader/reader-layout";
 import { PALETTES, type ColorDepth, type ThemeName } from "@/tui/theme/theme";
+import { keysViewRows } from "@/tui/app/keymap";
 import { TextAttributes } from "@opentui/core";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 import translationsJson from "@/api/__fixtures__/available-translations.json" with { type: "json" };
@@ -349,6 +350,173 @@ describe("palette", () => {
     expect(frames.back).toMatch(/☞\s+3  /);
     expect(frames.back).not.toContain("INDEX");
   });
+});
+
+describe("keys view (CLAVES)", () => {
+  const hexOf = (fg: { toInts(): number[] }) =>
+    "#" + fg.toInts().slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+  // The text of the overlay's rows, between the frame's borders.
+  const framedText = (frame: string) =>
+    frame
+      .split("\n")
+      .filter((row) => row.includes("║"))
+      .map((row) => row.slice(row.indexOf("║") + 1, row.lastIndexOf("║")).trimEnd());
+  const everyRow = keysViewRows().flatMap((r) => (r.kind === "binding" ? [`${r.label}|${r.description}`] : r.kind === "header" ? [`#${r.title}`] : []));
+  // A row of the view as text: "    ↑ ↓           move one verse" or "  Reading".
+  const rowKey = (text: string) => {
+    const binding = /^    (\S.*?) {2,}(\S.*)$/.exec(text);
+    if (binding !== null) return `${binding[1]}|${binding[2]}`;
+    const header = /^  (\S.*)$/.exec(text);
+    return header !== null ? `#${header[1]}` : undefined;
+  };
+
+  it("? opens it over the dimmed chapter; Escape returns to the chapter at the same verse", async () => {
+    const frames = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressArrow("down");
+        yield* app.pressKey("?");
+        const open = yield* frameWith(app, "CLAVES");
+        const spans = app.setup.captureSpans().lines.flatMap((line) => line.spans);
+        yield* app.pressEscape;
+        yield* app.settle;
+        return { open, spans, closed: yield* app.render };
+      }),
+    );
+    expect(frames.open).toContain("IOANNES · III"); // the chapter stays behind
+    expect(framedText(frames.open)).toContain("  Reading");
+    expect(framedText(frames.open).some((row) => /^    n p +next and previous chapter$/.test(row))).toBe(true);
+    expect(frames.open).toContain("esc close");
+    // The key is the signal color, its description the terminal's text color,
+    // the group name dim, the title gold.
+    expect(hexOf(frames.spans.find((s) => s.text.startsWith("n p"))!.fg)).toBe(PALETTES.fresco.signal);
+    expect(frames.spans.find((s) => s.text.includes("next and previous chapter"))?.fg.intent).toBe("default");
+    expect(hexOf(frames.spans.find((s) => s.text.includes("  Reading"))!.fg)).toBe(PALETTES.fresco.dim);
+    expect(hexOf(frames.spans.find((s) => s.text.includes(" CLAVES "))!.fg)).toBe(PALETTES.fresco.gold);
+    expect(frames.closed).not.toContain("CLAVES");
+    expect(frames.closed).toMatch(/☞\s+2  /);
+  });
+
+  it("while it is open the reading keys do nothing", async () => {
+    const frame = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("?");
+        yield* frameWith(app, "CLAVES");
+        yield* app.pressKey("n");
+        yield* app.pressKey("t");
+        yield* app.pressKey("/");
+        yield* app.settle;
+        yield* app.pressEscape;
+        yield* app.settle;
+        return yield* app.render;
+      }),
+    );
+    expect(frame).toContain("JHN·03·001");
+    expect(frame).not.toContain("INDEX");
+    expect(frame).not.toContain("TRANSLATIONES");
+  });
+
+  it("the palette's Show keybindings command opens it; Escape returns to the chapter", async () => {
+    const frames = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* openJohn3(app);
+        yield* app.pressKey("/");
+        yield* frameWith(app, "Show keybindings"); // listed under Commands
+        yield* app.typeText("show");
+        yield* app.settle;
+        yield* app.pressEnter;
+        const open = yield* frameWith(app, "CLAVES");
+        yield* app.pressEscape;
+        yield* app.settle;
+        return { open, closed: yield* app.render };
+      }),
+    );
+    expect(frames.open).not.toContain("INDEX");
+    expect(frames.closed).not.toContain("CLAVES");
+    expect(frames.closed).not.toContain("INDEX");
+    expect(frames.closed).toContain("Nicodemus");
+  });
+
+  it("from a palette with nothing behind it, Escape returns to that palette", async () => {
+    const frames = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        yield* app.typeText("show");
+        yield* app.settle;
+        yield* app.pressEnter;
+        const open = yield* frameWith(app, "CLAVES");
+        yield* app.pressEscape;
+        const back = yield* frameWith(app, "INDEX");
+        return { open, back };
+      }),
+    );
+    expect(frames.open).not.toContain("INDEX");
+    expect(frames.back).not.toContain("CLAVES");
+  });
+
+  it("? opens it from the verse grid, and Escape returns to the grid", async () => {
+    const frames = await runAt(96, 32, (app) =>
+      Effect.gen(function* () {
+        yield* app.typeText("john");
+        yield* app.pressEnter; // the chapter grid
+        yield* frameWith(app, "Pick a chapter");
+        yield* app.pressArrow("right");
+        yield* app.pressArrow("right");
+        yield* app.pressEnter; // John 3, then the verse grid
+        yield* frameWith(app, "Pick a verse");
+        yield* app.pressKey("?");
+        const open = yield* frameWith(app, "CLAVES");
+        yield* app.pressEscape;
+        const back = yield* frameWith(app, "Pick a verse");
+        return { open, back };
+      }),
+    );
+    expect(frames.open).not.toContain("Pick a verse");
+    expect(frames.back).not.toContain("CLAVES");
+  });
+
+  for (const [width, height] of SIZES) {
+    it(`at ${width}x${height} it fits, scrolls to the end, and no key is cut off`, async () => {
+      const result = await runAt(width, height, (app) =>
+        Effect.gen(function* () {
+          yield* openJohn3(app);
+          yield* app.pressKey("?");
+          const frames = [yield* frameWith(app, "CLAVES")];
+          for (let i = 0; i < 60; i++) {
+            yield* app.pressArrow("down");
+            yield* app.settle;
+            frames.push(yield* app.render);
+          }
+          return frames;
+        }),
+      );
+      const seen = new Set<string>();
+      for (const frame of result) {
+        const rows = usedRows(frame);
+        // The whole frame is on screen, above the page's HUD.
+        expect(rows.length).toBe(height);
+        expect(rows.findIndex((row) => row.includes("╔"))).toBeGreaterThan(0);
+        expect(rows.findIndex((row) => row.includes("╝"))).toBeLessThan(height - 1);
+        expect(rows[height - 1]).toContain("q quit");
+        for (const text of framedText(frame)) {
+          expect(text).not.toContain("…"); // nothing is cut
+          const key = rowKey(text);
+          if (key !== undefined) seen.add(key);
+        }
+      }
+      // Every group and every key of the keymap was on screen at some scroll.
+      expect(everyRow.filter((row) => !seen.has(row))).toEqual([]);
+      // The scroll stops when the last row is on screen.
+      const last = result[result.length - 1]!;
+      expect(last).toBe(result[result.length - 2]!);
+      expect(framedText(last).some((row) => /^    q +quit$/.test(row))).toBe(true);
+      expect(last).toContain(`of ${keysViewRows().length}`);
+      // The first frame starts at the top.
+      expect(framedText(result[0]!)[0]).toBe("  Reading");
+    });
+  }
 });
 
 describe("red letter option", () => {

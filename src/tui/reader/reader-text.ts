@@ -44,7 +44,7 @@ export function hintsFor(state: ReaderState, glyphs: Glyphs = GLYPHS.rich): stri
     if (state.versePicker !== null) {
       return ["Pick a verse", "↑↓ row", "←→ cell", "Tab accept", "Esc cancel"];
     }
-    return ["r red letter", "↑↓ verse", "[ ] page", "n p chapter", "t translation", "/ palette", "q quit"];
+    return ["r red letter", "↑↓ verse", "[ ] page", "n p chapter", "t translation", "? keys", "/ palette", "q quit"];
   }
   return ["/ palette", "q quit"];
 }

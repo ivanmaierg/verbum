@@ -33,6 +33,8 @@ import {
   RememberSession,
 } from "@/tui/app/fetch-chapter";
 import { messageForKey } from "@/tui/app/keys";
+import { maxKeysScroll } from "@/tui/app/keymap";
+import { keysCapacity } from "@/tui/app/overlay-view";
 import { readerView, screen, welcomeView } from "@/tui/app/view";
 import { themeFor } from "@/tui/theme/theme";
 import { GLYPHS } from "@/tui/chrome/chrome";
@@ -174,6 +176,9 @@ export const App = OpenTui.component({
     rainTick: Schema.Number,
     // The red letter option: the words of Jesus in the rubric color.
     redLetter: Schema.Boolean,
+    // The keys view (CLAVES): open over the screen at this scroll position,
+    // or null when it is closed.
+    keys: Schema.NullOr(Schema.Struct({ scroll: Schema.Number })),
   }),
   message: AppMessage,
 }).make({
@@ -194,6 +199,7 @@ export const App = OpenTui.component({
         motion: $.props.motion,
         rainTick: 0,
         redLetter: $.props.redLetter,
+        keys: null,
       });
     }
     const reader = resumeState(resume);
@@ -211,6 +217,7 @@ export const App = OpenTui.component({
       motion: $.props.motion,
       rainTick: 0,
       redLetter: $.props.redLetter,
+      keys: null,
     }).run(FetchChapter.make({ ref: resume.ref, translationId: resume.translationId }));
   },
   update: {
@@ -227,11 +234,14 @@ export const App = OpenTui.component({
       // palette closes (the reducer returned to the view behind it).
       const turnsRedLetter = action.type === "QuerySubmitted" && selectedPaletteCommand(prev) === "red-letter";
       const redLetter = turnsRedLetter ? !$.model.redLetter : $.model.redLetter;
+      // Enter on the palette's Show keybindings command: the keys view opens.
+      const opensKeys = action.type === "QuerySubmitted" && selectedPaletteCommand(prev) === "keys";
       return $.evolve({
         screen: screenAfter($.model.screen, prev, action),
         reader: next,
         translation: translationAfter(next, $.model.translation),
         redLetter,
+        keys: opensKeys ? { scroll: 0 } : $.model.keys,
         ...clockAfterKey(prev, next, $.model),
       }).run(...commandsFor(prev, next), ...(turnsRedLetter ? [RememberRedLetter.make({ on: redLetter })] : []));
     },
@@ -245,6 +255,16 @@ export const App = OpenTui.component({
         ...clockAfterFetch(prev, next, $.model, $.model.motion),
       }).run(...commandsFor(prev, next));
     },
+    OpenedKeys: ($) => $.evolve({ keys: { scroll: 0 } }),
+    ClosedKeys: ($) => $.evolve({ keys: null }),
+    // The scroll stops at the first row and when the last row is on screen.
+    ScrolledKeys: ($, { by }) =>
+      $.evolve({
+        keys:
+          $.model.keys === null
+            ? null
+            : { scroll: Math.min(Math.max(0, $.model.keys.scroll + by), maxKeysScroll(keysCapacity($.model.columns, $.model.rows))) },
+      }),
     ToggledRedLetter: ($) =>
       $.evolve({ redLetter: !$.model.redLetter }).run(RememberRedLetter.make({ on: !$.model.redLetter })),
     TickedLoad: ($) => $.evolve(clockAfterTick($.model.reader, $.model)),
@@ -256,7 +276,8 @@ export const App = OpenTui.component({
   },
   subscriptions: ({ model }) => [
     OpenTuiSubscription.onKeyPress(
-      ({ key, ctrl, meta, sequence }) => messageForKey(model.screen, model.reader, key, { ctrl, meta, sequence }),
+      ({ key, ctrl, meta, sequence }) =>
+        messageForKey(model.screen, model.reader, key, { ctrl, meta, sequence }, model.keys !== null),
       { preventDefault: true },
     ),
     // The load clock ticks while a chapter loads (a load shows only after
@@ -301,6 +322,7 @@ export const App = OpenTui.component({
             size,
             { loadTicks: model.loadTicks, arrival: model.arrival, motion: model.motion },
             model.redLetter,
+            model.keys === null ? null : model.keys.scroll,
           ),
     );
   },

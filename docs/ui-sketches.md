@@ -59,7 +59,7 @@ The `✦` stays as the identity's small mark. Today it is in the rule of the wel
 
 ### Latin only in titles
 
-Latin is for titles: the frieze (`IOANNES · III`, `E V A N G E L I V M`), the overlay titles (`INDEX`, `TRANSLATIONES`), the wordmark and the incipit. Everything a person scans or types is in English, with Arabic numerals.
+Latin is for titles: the frieze (`IOANNES · III`, `E V A N G E L I V M`), the overlay titles (`INDEX`, `TRANSLATIONES`, `CLAVES`), the wordmark and the incipit. Everything a person scans or types is in English, with Arabic numerals.
 
 - The book names are the Nova Vulgata titles in a short form, with V for U in capitals: `GENESIS`, `PSALMI`, `IOANNES`, `AD ROMANOS`, `I IOANNIS`, `APOCALYPSIS`. The table and its rules are in `src/tui/chrome/latin.ts`.
 - The genres are `LEX`, `HISTORIA`, `SAPIENTIA`, `PROPHETAE`, `EVANGELIVM`, `ACTVS`, `EPISTVLAE`.
@@ -194,9 +194,9 @@ The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a shor
 |---|---|---|
 | References | The query as typed, when it parses, then the same chapter and verse in the other books that match | Opens the reference |
 | Books | The matching books, with their chapter count | Opens the book's chapter grid (below) |
-| Commands | `Switch translation`, `Red letter`, `Quit` | Runs the command |
+| Commands | `Switch translation`, `Red letter`, `Show keybindings`, `Quit` | Runs the command |
 
-- "Show keybindings" from the first sketch is **not built**: there is no keybindings view.
+- `Show keybindings` opens the keys view (`CLAVES`, below).
 - The selected row is the `signal` color behind the text. The top row is selected as the reader types. An empty query selects nothing.
 - Tab completes the selected row: a book opens its chapter grid, a reference becomes the query.
 - Section headers are `dim`. The keys of the footer are `signal`, their words `dim`.
@@ -237,6 +237,40 @@ The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a shor
 - **A row:** the favorite star in `gold`, the translation code in `lapis`, the name in `text`, the language in `dim`. The translation being read has `(current)`.
 - Every column is padded and cut by display width, so a name in any script keeps the frame's border in place.
 - **Keys:** type to filter. `↑ ↓` move. `Enter` switches. `Tab` toggles the favorite (not `f`: the filter takes every letter). `Esc` closes.
+
+### CLAVES: the keys
+
+```
+════════════════════════════════════════════════════════════════════════════
+ IOANNES · III              E V A N G E L I V M       Berean Standard Bible
+────────────────────────────────────────────────────────────────────────────
+         ╔════════════════════════ CLAVES ════════════════════════╗
+         ║  Reading                                               ║
+         ║    ↑ ↓           move one verse                        ║
+         ║    [ ]           previous and next page                ║
+         ║    n p           next and previous chapter             ║
+         ║    t             pick a translation                    ║
+         ║    r             red letter on or off                  ║
+         ║    /             open the palette                      ║
+         ║    ?             show the keys                         ║
+         ║    q             quit                                  ║
+         ║                                                        ║
+         ║  Palette                                               ║
+         ║    type          a reference, a book or a command      ║
+         ║    ↑ ↓           move through the rows                 ║
+         ║    Tab           complete the selected row             ║
+         ║  ────────────────────────────────────────────────────  ║
+         ║  ↑↓ scroll   esc close   rows 1-14 of 50               ║
+         ╚════════════════════════════════════════════════════════╝
+ JHN·03·016 │ BSB │ ◆ mem          t translation  ? keys  / palette  q quit
+```
+
+- **Opens** with `?` where there is no text input (reading, the verse grid), and with the palette's `Show keybindings` command. **Escape** closes it and returns to the view behind.
+- **Groups:** Reading, Palette, Chapter grid, Verse grid, Translation picker, Welcome, This list. The group names are `dim`.
+- **A row:** the key in `signal`, its description in `text`. `type` stands for the characters a text prompt takes.
+- **It scrolls.** The list is taller than the frame, so `↑ ↓` scroll it one row at a time, and the footer says which rows are on screen (`rows 1-14 of 50`). No row is cut: every label and description fits the frame at 60 columns.
+- **It cannot drift from the real keys.** The view lists the keymap (`src/tui/app/keymap.ts`), and the key handler (`messageForKey`) handles a key only through the same keymap. A test fails when a handled key is not a row of the keymap, and when a row's key is not handled.
+- While it is open, no other overlay is drawn and the other keys do nothing.
 
 ## Loading
 

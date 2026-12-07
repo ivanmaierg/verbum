@@ -42,8 +42,8 @@ const loaded: Extract<ReaderState, { kind: "loaded" }> = {
 };
 
 describe("hintsFor (the key hints of a state, least needed first)", () => {
-  it("reading: red letter, verse, page, chapter, translation, palette, quit", () => {
-    expect(hintsFor(loaded)).toEqual(["r red letter", "↑↓ verse", "[ ] page", "n p chapter", "t translation", "/ palette", "q quit"]);
+  it("reading: red letter, verse, page, chapter, translation, keys, palette, quit", () => {
+    expect(hintsFor(loaded)).toEqual(["r red letter", "↑↓ verse", "[ ] page", "n p chapter", "t translation", "? keys", "/ palette", "q quit"]);
   });
 
   it("palette, book phase: complete, suggest, open, quit", () => {
