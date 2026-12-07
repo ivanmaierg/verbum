@@ -132,12 +132,13 @@ export class ChapterCache extends Context.Service<
   }
 >()("verbum/ChapterCache") {}
 
-// isCacheEntry — a name verbum writes into the cache folder: a chapter or the
-// translation list of any CACHE_VERSION (v<n>-<...>.json). The folder can be
-// one that other programs use too ($VERBUM_CACHE_DIR=~/.cache), so clearing
-// removes these names and nothing else. The store's own `clear` deletes the
-// whole folder.
-const CACHE_ENTRY = /^v[0-9]+-[A-Za-z0-9_-]+\.json$/;
+// isCacheEntry — a name verbum writes into the cache folder, for any
+// CACHE_VERSION: the translation list (v<n>-translations.json) or a chapter
+// (v<n>-<translation id>-<book id>-<chapter>.json, as cacheKey builds it). The
+// folder can be one that other programs use too ($VERBUM_CACHE_DIR=~/.cache),
+// so clearing removes these names and nothing else. The store's own `clear`
+// deletes the whole folder.
+const CACHE_ENTRY = /^v[0-9]+-(translations|[A-Za-z0-9_-]{1,64}-[A-Z0-9]{3}-[0-9]+)\.json$/;
 export const isCacheEntry = (name: string): boolean => CACHE_ENTRY.test(name);
 
 export const makeChapterCache = (location: string) =>

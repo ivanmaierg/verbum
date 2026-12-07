@@ -10,6 +10,7 @@ import {
   ChapterCache,
   cacheKey,
   makeCachedBibleRepository,
+  isCacheEntry,
   makeChapterCache,
 } from "@/api/cached-bible-repository";
 import type { BibleRepositoryShape } from "@/application/ports/bible-repository";
@@ -221,5 +222,59 @@ describe("ChapterCache", () => {
 
   it("is a service key named verbum/ChapterCache", () => {
     expect(ChapterCache.key).toBe("verbum/ChapterCache");
+  });
+});
+
+describe("isCacheEntry (the names cache clear removes)", () => {
+  it("accepts the chapter files and the translation list of every cache version", () => {
+    for (const name of ["v1-KJV-GEN-1.json", "v2-eng_kjv-PSA-119.json", "v3-arb-vdv-JHN-3.json", "v3-BSB-1JN-4.json", "v3-translations.json", key]) {
+      expect([name, isCacheEntry(name)]).toEqual([name, true]);
+    }
+  });
+
+  it("rejects near misses: another program's file of the same look, other suffixes, other cases", () => {
+    for (const name of [
+      "v1-notes.json",
+      "v1-something.json",
+      "v-BSB-JHN-3.json",
+      "vx-BSB-JHN-3.json",
+      "V3-BSB-JHN-3.json",
+      "v3-BSB-jhn-3.json",
+      "v3-BSB-JHN-x.json",
+      "v3-BSB-JHN-3",
+      "v3-BSB-JHN-3.txt",
+      "v3-BSB-JHN-3.json.bak",
+      "v3-translations.json.tmp",
+      "notes-v3-BSB-JHN-3.json",
+      "v3-B/SB-JHN-3.json",
+    ]) {
+      expect([name, isCacheEntry(name)]).toEqual([name, false]);
+    }
+  });
+});
+
+describe("ChapterCache.clear when a remove fails", () => {
+  it("stops and reports the failure as a CacheError", async () => {
+    const removed: string[] = [];
+    const store = KeyValueStore.make({
+      get: () => Effect.succeed(undefined),
+      getUint8Array: () => Effect.succeed(undefined),
+      set: () => Effect.void,
+      remove: (k) =>
+        k === "v3-BSB-JHN-2.json"
+          ? Effect.fail(new KeyValueStore.KeyValueStoreError({ message: "permission denied", method: "remove", key: k }))
+          : Effect.sync(() => void removed.push(k)),
+      clear: Effect.void,
+      size: Effect.succeed(3),
+      keys: Effect.succeed(["v3-BSB-JHN-1.json", "v3-BSB-JHN-2.json", "v3-BSB-JHN-3.json"]),
+    });
+    const error = await Effect.runPromise(
+      Effect.gen(function* () {
+        const cache = yield* makeChapterCache("/x");
+        return yield* Effect.flip(cache.clear);
+      }).pipe(Effect.provide(Layer.succeed(KeyValueStore.KeyValueStore, store))),
+    );
+    expect(error).toEqual({ _tag: "CacheError", message: "permission denied" });
+    expect(removed).toEqual(["v3-BSB-JHN-1.json"]);
   });
 });
