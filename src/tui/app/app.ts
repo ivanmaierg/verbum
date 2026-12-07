@@ -25,7 +25,13 @@ import {
   translationAfter,
   withCurrentTranslation,
 } from "@/tui/app/session";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
+import {
+  FetchChapter,
+  FetchTranslations,
+  RememberFavorites,
+  RememberRedLetter,
+  RememberSession,
+} from "@/tui/app/fetch-chapter";
 import { messageForKey } from "@/tui/app/keys";
 import { readerView, screen, welcomeView } from "@/tui/app/view";
 import { themeFor } from "@/tui/theme/theme";
@@ -143,6 +149,8 @@ export const App = OpenTui.component({
     glyphs: GlyphModeSchema,
     // false: no animation (VERBUM_NO_MOTION, or a terminal that is not interactive).
     motion: Schema.Boolean,
+    // The saved red letter option (off by default).
+    redLetter: Schema.Boolean,
   }),
   model: Schema.Struct({
     screen: Schema.Literals(["welcome", "reader"]),
@@ -164,6 +172,8 @@ export const App = OpenTui.component({
     // Whether anything moves, and the frame of the welcome screen's rain.
     motion: Schema.Boolean,
     rainTick: Schema.Number,
+    // The red letter option: the words of Jesus in the rubric color.
+    redLetter: Schema.Boolean,
   }),
   message: AppMessage,
 }).make({
@@ -183,6 +193,7 @@ export const App = OpenTui.component({
         glyphs: $.props.glyphs,
         motion: $.props.motion,
         rainTick: 0,
+        redLetter: $.props.redLetter,
       });
     }
     const reader = resumeState(resume);
@@ -199,6 +210,7 @@ export const App = OpenTui.component({
       glyphs: $.props.glyphs,
       motion: $.props.motion,
       rainTick: 0,
+      redLetter: $.props.redLetter,
     }).run(FetchChapter.make({ ref: resume.ref, translationId: resume.translationId }));
   },
   update: {
@@ -211,12 +223,17 @@ export const App = OpenTui.component({
       }
       const paginate = paginateFor($.model.columns, $.model.rows);
       const next = withCurrentTranslation(prev, readerReducer(prev, action, paginate), $.model.translation);
+      // Enter on the palette's Red letter command: the option turns, and the
+      // palette closes (the reducer returned to the view behind it).
+      const turnsRedLetter = action.type === "QuerySubmitted" && selectedPaletteCommand(prev) === "red-letter";
+      const redLetter = turnsRedLetter ? !$.model.redLetter : $.model.redLetter;
       return $.evolve({
         screen: screenAfter($.model.screen, prev, action),
         reader: next,
         translation: translationAfter(next, $.model.translation),
+        redLetter,
         ...clockAfterKey(prev, next, $.model),
-      }).run(...commandsFor(prev, next));
+      }).run(...commandsFor(prev, next), ...(turnsRedLetter ? [RememberRedLetter.make({ on: redLetter })] : []));
     },
     SettledChapterFetch: ($, { action, translationId }) => {
       const prev = $.model.reader;
@@ -228,6 +245,8 @@ export const App = OpenTui.component({
         ...clockAfterFetch(prev, next, $.model, $.model.motion),
       }).run(...commandsFor(prev, next));
     },
+    ToggledRedLetter: ($) =>
+      $.evolve({ redLetter: !$.model.redLetter }).run(RememberRedLetter.make({ on: !$.model.redLetter })),
     TickedLoad: ($) => $.evolve(clockAfterTick($.model.reader, $.model)),
     TickedRain: ($) => $.evolve({ rainTick: (n) => n + 1 }),
     // A new size changes the pages: the page start follows the cursor.
@@ -281,6 +300,7 @@ export const App = OpenTui.component({
             model.translation,
             size,
             { loadTicks: model.loadTicks, arrival: model.arrival, motion: model.motion },
+            model.redLetter,
           ),
     );
   },

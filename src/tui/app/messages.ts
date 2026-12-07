@@ -18,6 +18,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   DispatchedReaderAction: { action: ReaderActionSchema },
   // A chapter fetch finished (PassageFetched or FetchFailed) for this translation.
   SettledChapterFetch: { translationId: Schema.String, action: ReaderActionSchema },
+  // The red letter option was turned on or off (the `r` key).
+  ToggledRedLetter: {},
   // The load clock advanced one frame (the loading animation).
   TickedLoad: {},
   // The rain of the welcome screen advanced one frame.

@@ -6,7 +6,7 @@ import { describe, it, expect } from "bun:test";
 import { Deferred, Effect, Layer } from "effect";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
 import { Verbum } from "@/core/verbum";
 import type { Session } from "@/core/protocol";
 import { PREFERENCES_FILE, jsonPreferencesStoreLayer, memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
@@ -35,7 +35,7 @@ const repoWith = (hold?: { chapter: number; gate: Deferred.Deferred<void> }) =>
       : answer;
   });
 
-const commands = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer);
+const commands = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer);
 
 const frameWith = (app: { render: Effect.Effect<string> }, text: string) =>
   Effect.gen(function* () {
@@ -58,7 +58,7 @@ describe("TUI session (Ivan, option B)", () => {
   it("with a saved session the app skips the welcome screen and reopens there", async () => {
     const frame = await Effect.runPromise(
       Effect.gen(function* () {
-        const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: kjvJohn3v2, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false }, { width: 100, height: 30 });
+        const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: kjvJohn3v2, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false, redLetter: false }, { width: 100, height: 30 });
         return yield* frameWith(app, chapterText(3));
       }).pipe(
         Effect.scoped,
@@ -74,7 +74,7 @@ describe("TUI session (Ivan, option B)", () => {
   it("reading a chapter and moving the cursor saves the session", async () => {
     const saved = await Effect.runPromise(
       Effect.gen(function* () {
-        const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false }, { width: 100, height: 30 });
+        const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false, redLetter: false }, { width: 100, height: 30 });
         yield* app.typeText("john 3");
         yield* app.pressEnter;
         yield* frameWith(app, chapterText(3));
@@ -135,7 +135,7 @@ describe("TUI over a real preferences.json", () => {
       const result = await Effect.runPromise(
         Effect.gen(function* () {
           const resume = (yield* (yield* Verbum).lastSession) ?? null;
-          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false }, { width: 100, height: 30 });
+          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false, redLetter: false }, { width: 100, height: 30 });
           const reopened = yield* frameWith(app, chapterText(3));
           yield* app.pressKey("t");
           const picker = yield* frameWith(app, "World English Bible");
@@ -163,7 +163,7 @@ describe("TUI loading (keep the chapter visible; show the load only after about 
       Effect.gen(function* () {
         const gate = yield* Deferred.make<void>();
         return yield* Effect.gen(function* () {
-          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion }, { width: 100, height: 30 });
+          const app = yield* OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion, redLetter: false }, { width: 100, height: 30 });
           yield* app.typeText("john 3");
           yield* app.pressEnter;
           const before = yield* frameWith(app, chapterText(3));

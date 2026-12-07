@@ -135,6 +135,17 @@ describe("messageForKey", () => {
     expect(messageForKey("reader", loaded, "n", { ctrl: false, meta: false })).toEqual(action("ChapterAdvanced"));
   });
 
+  it("r turns the red letter option while a chapter is on screen, and only then", () => {
+    expect(messageForKey("reader", loaded, "r")).toEqual({ _tag: "ToggledRedLetter" });
+    // In the palette and in the pickers, r is a letter to type.
+    expect(messageForKey("reader", awaitingBook, "r")).toBeUndefined();
+    expect(messageForKey("reader", picking, "r")).toBeUndefined();
+    expect(messageForKey("reader", loading, "r")).toBeUndefined();
+    expect(messageForKey("welcome", awaitingBook, "r", { sequence: "r" })).toEqual(
+      AppMessage.DispatchedReaderAction({ action: { type: "QueryTyped", query: "r" } }),
+    );
+  });
+
   it("t opens the translation picker while reading", () => {
     expect(messageForKey("reader", loaded, "t")).toEqual(action("TranslationPickerOpened"));
   });

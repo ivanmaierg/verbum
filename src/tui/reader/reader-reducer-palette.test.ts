@@ -48,7 +48,7 @@ describe("palette list", () => {
   it("an empty query selects nothing; Down selects the first row", () => {
     const palette = run(reading, { type: "PaletteReopened" });
     expect(palette.kind === "awaiting" && palette.selectedIndex).toBe(-1);
-    expect(labels(palette)).toEqual(["command:Switch translation", "command:Quit"]);
+    expect(labels(palette)).toEqual(["command:Switch translation", "command:Red letter", "command:Quit"]);
     expect(selected(run(palette, { type: "SuggestionMovedDown" }))).toBe("Switch translation");
   });
 
@@ -89,6 +89,14 @@ describe("Enter in the palette acts on the selected row", () => {
     const moves = Array.from({ length: index }, (): ReaderAction => ({ type: "SuggestionMovedDown" }));
     const next = run(palette, ...moves, { type: "QuerySubmitted" });
     expect(next).toMatchObject({ kind: "loaded", cursorIndex: 0, translationPicker: { status: "loading" } });
+  });
+
+  it("Red letter closes the palette: back to the chapter (the app turns the option)", () => {
+    const palette = run(reading, { type: "PaletteReopened" }, { type: "QueryTyped", query: "red" });
+    const index = paletteItemsOf(palette).findIndex((i) => i.kind === "command" && i.id === "red-letter");
+    expect(index).toBeGreaterThanOrEqual(0);
+    const moves = Array.from({ length: index }, (): ReaderAction => ({ type: "SuggestionMovedDown" }));
+    expect(run(palette, ...moves, { type: "QuerySubmitted" })).toEqual(reading);
   });
 
   it("with nothing selected, a query that does not parse shows the parse error", () => {

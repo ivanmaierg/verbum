@@ -7,6 +7,7 @@
 import type { Verse } from "@/domain/passage";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import { CONTINUATION_INDENT, hintsFor, pageWidthFor, wordWrap } from "@/tui/reader/reader-text";
+import { lineParts, wrapWords } from "@/tui/reader/red-letter";
 import { bodyRowsFor, displayWidth, pageEndFrom, wrapWidthFor } from "@/tui/reader/reader-layout";
 import type { CurrentTranslation } from "@/tui/app/session";
 import { friezeLayout, friezeTitle, hudLayout, positionCode, tierOf, type Glyphs } from "@/tui/chrome/chrome";
@@ -56,7 +57,7 @@ const row = (h: H, segments: readonly Segment[]) =>
 // three columns, two blank columns, then the text.
 const VERSE_MARGIN = "    ";
 
-const versesBody = (h: H, look: Look, page: Loaded, size: ScreenSize, dimmed: boolean) => {
+const versesBody = (h: H, look: Look, page: Loaded, size: ScreenSize, dimmed: boolean, redLetter: boolean) => {
   const t = look.theme;
   const wrapWidth = wrapWidthFor(pageWidthFor(size.columns));
   const start = page.pageStartIndex;
@@ -70,7 +71,10 @@ const versesBody = (h: H, look: Look, page: Loaded, size: ScreenSize, dimmed: bo
       // Focus is the manicule and the verse number in the signal color. A
       // verse number is dimmed gold. The verse text is never decorated.
       const numberStyle = dimmed ? t.dim : focused ? t.signal : t.verseNumber;
-      const rows = wordWrap(v.text, wrapWidth).map((line, lineIdx) =>
+      // The verse text is the terminal's own color. With the red letter
+      // option (off by default), the words of Jesus are the rubric color.
+      const marked = redLetter && !dimmed ? v.wordsOfJesus : undefined;
+      const rows = wrapWords(v.text, wrapWidth).map((line, lineIdx) =>
         text(h).children(
           ...(lineIdx === 0
             ? [
@@ -78,7 +82,7 @@ const versesBody = (h: H, look: Look, page: Loaded, size: ScreenSize, dimmed: bo
                 h.span.style(numberStyle).children(`${String(v.number).padStart(3)}  `),
               ]
             : [h.span.children(CONTINUATION_INDENT)]),
-          h.span.style(dimmed ? t.dim : plain).children(line),
+          ...lineParts(line, marked).map((part) => h.span.style(dimmed ? t.dim : part.jesus ? t.rubric : plain).children(part.text)),
         ),
       );
       // Blank row between verses (not after the last) — the vertical rhythm.
@@ -171,7 +175,7 @@ const bar = (t: Theme): Segment => [t.dim, " │ "];
 
 // The HUD of a chapter on screen: the position in the signal color, the
 // translation code in lapis, then the cache tier, or a notice in amber.
-const loadedHud = (look: Look, state: Loaded, arrived: boolean): Segment[] => {
+const loadedHud = (look: Look, state: Loaded, arrived: boolean, redLetter: boolean): Segment[] => {
   const t = look.theme;
   const verse = state.passage.verses[state.cursorIndex]?.number ?? state.ref.verses.start;
   const tier = tierOf(state.passage.source, look.glyphs);
@@ -179,6 +183,8 @@ const loadedHud = (look: Look, state: Loaded, arrived: boolean): Segment[] => {
     [t.signal, positionCode(state.ref.book, state.ref.chapter, verse)],
     bar(t),
     [t.lapis, state.translationId],
+    // The red letter option shows in the HUD while it is on.
+    ...(redLetter ? ([bar(t), [t.rubric, "red letter"]] as Segment[]) : []),
   ];
   if (state.notice !== undefined) return [...position, bar(t), [t.amber, `${look.glyphs.warning} ${state.notice}`]];
   if (tier === undefined) return arrived ? [...position, bar(t), [t.dim, "arrived"]] : position;
@@ -257,6 +263,7 @@ const pageParts = (
   size: ScreenSize,
   live: Live,
   behind: boolean,
+  redLetter: boolean,
 ) => {
   const width = pageWidthFor(size.columns);
   const dimLook: Look = { ...look, theme: dimmedTheme(look.theme) };
@@ -287,8 +294,8 @@ const pageParts = (
           width,
           arrived ? { shape: joinedHands(look.glyphs), joined: true, flash: live.arrival % 2 === 0 } : null,
         ),
-        body: versesBody(h, drawn, state, size, behind),
-        hud: hud(h, drawn, loadedHud(drawn, state, arrived), hintsFor(state, look.glyphs), width),
+        body: versesBody(h, drawn, state, size, behind, redLetter),
+        hud: hud(h, drawn, loadedHud(drawn, state, arrived, redLetter), hintsFor(state, look.glyphs), width),
       };
     }
     case "loading": {
@@ -298,8 +305,8 @@ const pageParts = (
       if (left !== undefined && !visible) {
         return {
           frieze: frieze(h, look, { book: left.ref.book, chapter: left.ref.chapter, translationName: left.translationName }, translation, width, null),
-          body: versesBody(h, look, left, size, false),
-          hud: hud(h, look, loadedHud(look, left, false), hintsFor(left, look.glyphs), width),
+          body: versesBody(h, look, left, size, false, redLetter),
+          hud: hud(h, look, loadedHud(look, left, false, redLetter), hintsFor(left, look.glyphs), width),
         };
       }
       const hands = visible ? { shape: approachingHands(live.loadTicks, look.glyphs, live.motion), joined: false, flash: false } : null;
@@ -309,7 +316,7 @@ const pageParts = (
       const friezeLook: Look = left !== undefined ? { ...dimLook, theme: { ...dimLook.theme, signal: look.theme.signal, stone: look.theme.stone } } : look;
       return {
         frieze: frieze(h, friezeLook, { book: titled.ref.book, chapter: titled.ref.chapter, translationName: titled.translationName }, translation, width, hands),
-        body: left !== undefined ? versesBody(h, dimLook, left, size, true) : emptyBody(h),
+        body: left !== undefined ? versesBody(h, dimLook, left, size, true, false) : emptyBody(h),
         hud: hud(h, look, loadingHud(look, state, live), visible ? hintsFor(state, look.glyphs) : [], width),
       };
     }
@@ -326,6 +333,8 @@ export function readerView(
   translation: CurrentTranslation,
   size: ScreenSize,
   live: Live,
+  // The red letter option: the words of Jesus in the rubric color.
+  redLetter = false,
 ) {
   const overlay = overlayFor(h, look, size, state);
   const behind = overlay.length > 0;
@@ -337,7 +346,7 @@ export function readerView(
       : state.kind === "loaded"
         ? { ...state, versePicker: null, translationPicker: null }
         : state;
-  const parts = pageParts(h, look, pageState, translation, size, live, behind);
+  const parts = pageParts(h, look, pageState, translation, size, live, behind, redLetter);
   const t = behind ? dimmedTheme(look.theme) : look.theme;
   const pageWidth = pageWidthFor(size.columns);
   return h.box.style({ flexDirection: "column", alignItems: "center", flexGrow: 1 }).children(

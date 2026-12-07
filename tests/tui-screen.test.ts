@@ -6,7 +6,7 @@ import { describe, it, expect } from "bun:test";
 import { Effect, Layer } from "effect";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import { displayWidth } from "@/tui/reader/reader-layout";
@@ -22,7 +22,7 @@ const fetch = stubFetch((url) =>
       ? jsonResponse(fixtureJson)
       : jsonResponse({}, 404),
 );
-const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
@@ -30,7 +30,7 @@ type Look = { readonly theme: ThemeName; readonly colors: ColorDepth; readonly g
 const FRESCO: Look = { theme: "fresco", colors: "truecolor" };
 
 const mountAt = (width: number, height: number, look: Look = FRESCO) =>
-  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, glyphs: "rich", motion: false, ...look }, { width, height });
+  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, glyphs: "rich", motion: false, redLetter: false, ...look }, { width, height });
 type Mounted = Effect.Success<ReturnType<typeof mountAt>>;
 
 const runAt = <A>(
@@ -182,7 +182,7 @@ describe("welcome screen", () => {
         Effect.gen(function* () {
           const app = yield* OpenTuiTest.mount(
             App,
-            { columns: 96, rows: 32, resume: null, glyphs: "rich", motion, ...FRESCO },
+            { columns: 96, rows: 32, resume: null, glyphs: "rich", motion, redLetter: false, ...FRESCO },
             { width: 96, height: 32 },
           );
           const first = rainOf(yield* app.render);
@@ -351,12 +351,112 @@ describe("palette", () => {
   });
 });
 
+describe("red letter option", () => {
+  const hexOf = (fg: { toInts(): number[] }) =>
+    "#" + fg.toInts().slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+  // John 3:3: "Jesus replied," is the narrator; "“Truly, truly…" is Jesus.
+  const colorsOf = (app: Mounted) => {
+    const spans = app.setup.captureSpans().lines.flatMap((line) => line.spans);
+    const narrator = spans.find((s) => s.text.includes("Jesus replied,"));
+    const jesus = spans.find((s) => s.text.includes("“Truly, truly, I tell you, no one can see"));
+    return { narrator, jesus, frame: app.captureFrame() };
+  };
+  const mountWith = <A>(redLetter: boolean, look: Look, script: (app: Mounted) => Effect.Effect<A>) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const app = yield* OpenTuiTest.mount(
+          App,
+          { columns: 96, rows: 32, resume: null, glyphs: "rich", motion: false, redLetter, ...look },
+          { width: 96, height: 32 },
+        );
+        yield* openJohn3(app);
+        return yield* script(app);
+      }).pipe(Effect.scoped, Effect.provide(appLayer)),
+    );
+
+  it("is off by default: the words of Jesus are the terminal's text color, like every verse", async () => {
+    const { narrator, jesus, frame } = await mountWith(false, FRESCO, (app) => Effect.sync(() => colorsOf(app)));
+    expect(jesus?.fg.intent ?? narrator?.fg.intent).toBe("default");
+    expect(narrator?.fg.intent).toBe("default");
+    expect(frame).not.toContain("red letter │");
+    expect(frame).toMatch(/JHN·03·001 │ BSB( │|  )/);
+  });
+
+  it("r turns it on: His words are the rubric color, the narrator's are not, and the HUD says so", async () => {
+    for (const theme of ["fresco", "incunable"] as const) {
+      const { narrator, jesus, frame } = await mountWith(false, { theme, colors: "truecolor" }, (app) =>
+        Effect.gen(function* () {
+          yield* app.pressKey("r");
+          yield* app.settle;
+          return colorsOf(app);
+        }),
+      );
+      expect(hexOf(jesus!.fg)).toBe(PALETTES[theme].rubric);
+      expect(narrator?.fg.intent).toBe("default");
+      expect(frame).toContain("│ red letter");
+    }
+  });
+
+  it("r again turns it off", async () => {
+    const { jesus, frame } = await mountWith(false, FRESCO, (app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("r");
+        yield* app.pressKey("r");
+        yield* app.settle;
+        return colorsOf(app);
+      }),
+    );
+    expect(jesus === undefined || jesus.fg.intent === "default").toBe(true);
+    expect(frame).not.toContain("│ red letter");
+  });
+
+  it("a saved option is on from the start", async () => {
+    const { jesus } = await mountWith(true, FRESCO, (app) => Effect.sync(() => colorsOf(app)));
+    expect(hexOf(jesus!.fg)).toBe(PALETTES.fresco.rubric);
+  });
+
+  it("without colors His words are italic", async () => {
+    const { narrator, jesus } = await mountWith(true, { theme: "fresco", colors: "none" }, (app) => Effect.sync(() => colorsOf(app)));
+    expect(jesus!.fg.intent).toBe("default");
+    expect(jesus!.attributes & TextAttributes.ITALIC).toBe(TextAttributes.ITALIC);
+    expect(narrator!.attributes & TextAttributes.ITALIC).toBe(0);
+  });
+
+  it("the Red letter command of the palette turns it on and closes the palette", async () => {
+    const { jesus, frame } = await mountWith(false, FRESCO, (app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("/");
+        yield* frameWith(app, "INDEX");
+        yield* app.typeText("red");
+        yield* frameWith(app, "Red letter");
+        // "red" matches no book: the command is the only row.
+        yield* app.pressEnter;
+        yield* frameWith(app, "│ red letter");
+        return colorsOf(app);
+      }),
+    );
+    expect(frame).not.toContain("INDEX");
+    expect(hexOf(jesus!.fg)).toBe(PALETTES.fresco.rubric);
+  });
+
+  it("the page behind an overlay has no rubric color", async () => {
+    const spans = await mountWith(true, FRESCO, (app) =>
+      Effect.gen(function* () {
+        yield* app.pressKey("t");
+        yield* frameWith(app, "TRANSLATIONES");
+        return app.setup.captureSpans().lines.flatMap((line) => line.spans);
+      }),
+    );
+    expect(spans.filter((s) => hexOf(s.fg) === PALETTES.fresco.rubric).map((s) => s.text)).toEqual([]);
+  });
+});
+
 describe("errors", () => {
   // A first reference with no network and no cache: the error page.
   const offline = stubFetch(() => {
     throw new Error("connect ECONNREFUSED");
   });
-  const offlineLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+  const offlineLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
     Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(offline.httpLayer)))),
   );
   const openOffline = (width: number, height: number) =>
@@ -406,7 +506,7 @@ describe("errors", () => {
   // chapter that does not exist.
   it("n on the last chapter of a book keeps the chapter and says 'last chapter reached'", async () => {
     const john21 = stubFetch((url) => (url.endsWith("/JHN/21.json") ? jsonResponse(fixtureJson) : jsonResponse({}, 404)));
-    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
       Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(john21.httpLayer)))),
     );
     const result = await Effect.runPromise(

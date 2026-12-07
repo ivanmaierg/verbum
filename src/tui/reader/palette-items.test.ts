@@ -52,11 +52,11 @@ describe("paletteItems (References, Books, Commands)", () => {
   });
 
   it("an empty query lists every command", () => {
-    expect(labels(itemsFor(""))).toEqual(["command:Switch translation", "command:Quit"]);
+    expect(labels(itemsFor(""))).toEqual(["command:Switch translation", "command:Red letter", "command:Quit"]);
   });
 
   it("without a chapter behind the palette there is no translation to switch", () => {
-    expect(labels(itemsFor("", false))).toEqual(["command:Quit"]);
+    expect(labels(itemsFor("", false))).toEqual(["command:Red letter", "command:Quit"]);
     expect(itemsFor("tr", false).filter((i) => i.kind === "command")).toEqual([]);
   });
 

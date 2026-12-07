@@ -49,6 +49,10 @@ export interface VerbumShape {
   // fails like rememberSession.
   readonly favoriteTranslations: Effect.Effect<ReadonlyArray<TranslationId>>;
   readonly setFavoriteTranslation: (id: TranslationId, favorite: boolean) => Effect.Effect<void, PreferencesError>;
+  // The red letter option: the words of Jesus in the rubric color. Off by
+  // default. Saving fails like rememberSession.
+  readonly redLetter: Effect.Effect<boolean>;
+  readonly setRedLetter: (on: boolean) => Effect.Effect<void, PreferencesError>;
   // Downloads every chapter of a translation into the cache, for offline
   // reading (Ivan, 2026-12-06). Resumable: cached chapters cost nothing.
   // A chapter that fails is counted, not fatal; an unknown translation fails.
@@ -168,6 +172,8 @@ export const makeVerbum = Effect.gen(function* () {
     rememberSession: preferences.saveSession,
     favoriteTranslations: Effect.map(preferences.loadFavorites, (ids) => ids.map(makeTranslationId)),
     setFavoriteTranslation: preferences.setFavorite,
+    redLetter: preferences.loadRedLetter,
+    setRedLetter: preferences.setRedLetter,
     cacheLocation: cache.location,
     clearCache: cache.clear,
   } satisfies VerbumShape;

@@ -15,13 +15,20 @@ import { makeTranslationId, type TranslationId } from "@/domain/translations";
 // entries written by older versions are then ignored and fetched again.
 // 2: verses with { lineBreak } or { heading } items are kept. Version 1
 // entries hold chapters with missing verses (Psalm 12 with 6 of 8).
-export const CACHE_VERSION = 2;
+// 3: a verse stores the spans of the words of Jesus (the red letter option).
+export const CACHE_VERSION = 3;
 
 export const cacheKey = (translationId: TranslationId, book: BookId, chapter: number): string =>
   `v${CACHE_VERSION}-${translationId}-${book}-${chapter}.json`;
 
 const CachedChapter = Schema.Struct({
-  verses: Schema.Array(Schema.Struct({ number: Schema.Number, text: Schema.String })),
+  verses: Schema.Array(
+    Schema.Struct({
+      number: Schema.Number,
+      text: Schema.String,
+      wordsOfJesus: Schema.optionalKey(Schema.Array(Schema.Struct({ start: Schema.Number, end: Schema.Number }))),
+    }),
+  ),
 });
 
 // The translation list changes rarely; it is cached like a chapter and

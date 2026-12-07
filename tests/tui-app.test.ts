@@ -7,7 +7,7 @@ import { Deferred, Effect, Layer, Logger, Ref, References } from "effect";
 import { PreferencesError } from "@/domain/errors";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, noCacheLayer, stubFetch, verbumOver } from "@/testing/stub-layers";
 import { memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
@@ -24,7 +24,7 @@ const fetch = stubFetch((url) =>
       ? jsonResponse(fixtureJson)
       : jsonResponse({}, 404),
 );
-const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
@@ -36,7 +36,7 @@ const runApp = <A>(script: (app: Effect.Success<ReturnType<typeof mountApp>>) =>
     }).pipe(Effect.scoped, Effect.provide(appLayer)),
   );
 
-const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false }, { width: 100, height: 30 });
+const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor", glyphs: "rich", motion: false, redLetter: false }, { width: 100, height: 30 });
 
 // Waits until the frame contains `text` (the fetch runs on a fiber); fails
 // with a clear message after ~2 s instead of returning a stale frame.
@@ -156,7 +156,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
   it("favorites come first with a star; Tab toggles one and saves the list", async () => {
     const preferences = memoryPreferencesStoreLayer(undefined, ["ENGWEBP"]);
     const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
-    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
       Layer.provideMerge(VerbumLayer),
       Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
       Layer.provideMerge(preferences),
@@ -199,6 +199,40 @@ describe("TUI app (OpenTUI test renderer)", () => {
     expect(result.afterAdd).toEqual(["ENGWEBP"]);
   });
 
+  it("r saves the red letter option: on, then off", async () => {
+    const preferences = memoryPreferencesStoreLayer();
+    const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
+      Layer.provideMerge(VerbumLayer),
+      Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
+      Layer.provideMerge(preferences),
+    );
+    const savedAs = (store: PreferencesStoreShape, want: boolean) =>
+      Effect.gen(function* () {
+        for (let i = 0; i < 50; i++) {
+          if ((yield* store.loadRedLetter) === want) return want;
+          yield* Effect.sleep("20 millis");
+        }
+        return yield* store.loadRedLetter;
+      });
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* PreferencesStore;
+        const app = yield* mountApp();
+        yield* app.typeText("john 3");
+        yield* app.pressEnter;
+        yield* frameWith(app, "Nicodemus");
+        const before = yield* store.loadRedLetter;
+        yield* app.pressKey("r");
+        const on = yield* savedAs(store, true);
+        yield* app.pressKey("r");
+        const off = yield* savedAs(store, false);
+        return { before, on, off };
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    );
+    expect(result).toEqual({ before: false, on: true, off: false });
+  });
+
   // Rule 3 (review of PR #31, R3-003): saves land in the order they were
   // made. Two quick Tabs: the first save (add) is slow, the second (remove)
   // is fast; the file must end with the newer state, which the screen shows.
@@ -223,7 +257,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
           }),
         ).pipe(Layer.provide(memoryPreferencesStoreLayer()));
         const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
-        const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+        const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
           Layer.provideMerge(VerbumLayer),
           Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
           Layer.provideMerge(preferences),
@@ -279,7 +313,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
       }),
     ).pipe(Layer.provide(memoryPreferencesStoreLayer()));
     const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
-    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
       Layer.provideMerge(VerbumLayer),
       Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
       Layer.provideMerge(failing),

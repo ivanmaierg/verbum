@@ -3,6 +3,7 @@
 
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import { displayWidth } from "@/tui/reader/display-width";
+import { wrapWords } from "@/tui/reader/red-letter";
 import { GLYPHS, type Glyphs } from "@/tui/chrome/chrome";
 
 export { truncateWidth } from "@/tui/reader/display-width";
@@ -43,7 +44,7 @@ export function hintsFor(state: ReaderState, glyphs: Glyphs = GLYPHS.rich): stri
     if (state.versePicker !== null) {
       return ["Pick a verse", "↑↓ row", "←→ cell", "Tab accept", "Esc cancel"];
     }
-    return ["↑↓ verse", "[ ] page", "n p chapter", "t translation", "/ palette", "q quit"];
+    return ["r red letter", "↑↓ verse", "[ ] page", "n p chapter", "t translation", "/ palette", "q quit"];
   }
   return ["/ palette", "q quit"];
 }
@@ -54,24 +55,11 @@ export function hintsFor(state: ReaderState, glyphs: Glyphs = GLYPHS.rich): stri
 export const PREFIX_LEN = 11;
 export const CONTINUATION_INDENT = " ".repeat(PREFIX_LEN);
 
+// wordWrap — the text wrapped by words to `width` columns. With no room
+// (width 0 or less) the text is returned as it is.
 export function wordWrap(text: string, width: number): string[] {
   if (width <= 0) return [text];
-  const words = text.split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [""];
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    if (current.length === 0) {
-      current = word;
-    } else if (displayWidth(current) + 1 + displayWidth(word) <= width) {
-      current += " " + word;
-    } else {
-      lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
+  return wrapWords(text, width).map((line) => line.map((word) => word.text).join(" "));
 }
 
 // numberGridRows — the chapter / verse picker as rows of 10 cells.

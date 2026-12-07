@@ -241,6 +241,22 @@ describe("Verbum translations", () => {
     expect(after).toEqual([makeTranslationId("WEB")]);
   });
 
+  it("redLetter is off by default; setRedLetter saves it", async () => {
+    const layer = verbumOver(stubRepositoryLayer(() => Effect.die("unused")), undefined, memoryPreferencesStoreLayer());
+    const [before, on, off] = await withVerbum(
+      (v) =>
+        Effect.gen(function* () {
+          const before = yield* v.redLetter;
+          yield* v.setRedLetter(true);
+          const on = yield* v.redLetter;
+          yield* v.setRedLetter(false);
+          return [before, on, yield* v.redLetter] as const;
+        }),
+      layer,
+    );
+    expect([before, on, off]).toEqual([false, true, false]);
+  });
+
   it("readChapter in another translation reads and prefetches in that translation", async () => {
     const asked: string[] = [];
     const layer = verbumOver(
