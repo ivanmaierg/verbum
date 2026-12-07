@@ -98,3 +98,18 @@ export class RememberFavorites extends Command.Service<RememberFavorites>()("ver
     }),
   );
 }
+
+// RememberRedLetter — save the red letter option after a toggle. A failed
+// save is not worth an error on screen.
+export class RememberRedLetter extends Command.Service<RememberRedLetter>()("verbum/RememberRedLetter", {
+  args: { on: Schema.Boolean },
+  // One at a time, in issue order: two quick toggles end on the last one.
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const verbum = yield* Verbum;
+      return ({ on }) => verbum.setRedLetter(on).pipe(traceFailedSave("red letter"), Effect.as(Component.noop));
+    }),
+  );
+}

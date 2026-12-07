@@ -506,12 +506,13 @@ describe("readerReducer", () => {
       expect(next.selectedIndex).toBe(0);
     });
 
-    // The list is the four books and the Quit command (palette-items.ts).
+    // The list is the four books and two commands: Red letter and Quit
+    // (palette-items.ts).
     it("clamps at the last row of the list", () => {
-      const state = makeAwaiting({ suggestions: mockSuggestions, selectedIndex: 4 });
+      const state = makeAwaiting({ suggestions: mockSuggestions, selectedIndex: 5 });
       const next = dispatch(state, { type: "SuggestionMovedDown" });
       if (next.kind !== "awaiting") throw new Error("expected awaiting");
-      expect(next.selectedIndex).toBe(4);
+      expect(next.selectedIndex).toBe(5);
     });
 
     it("is a no-op when the list is empty", () => {

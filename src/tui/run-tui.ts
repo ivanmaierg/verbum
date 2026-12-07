@@ -13,7 +13,7 @@ import { colorDepthFor, themeNameFor } from "@/tui/theme/theme";
 import { glyphModeFor } from "@/tui/chrome/chrome";
 import { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
-import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
+import { FetchChapter, FetchTranslations, RememberFavorites, RememberRedLetter, RememberSession } from "@/tui/app/fetch-chapter";
 
 // debugLogLayer — with VERBUM_DEBUG_LOG=<file>, debug log entries (such as a
 // preference save that failed, R4-002) are appended to that file. Off by
@@ -97,6 +97,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
   const program = Effect.gen(function* () {
     const verbum = yield* Verbum;
     const resume = (yield* verbum.lastSession) ?? null;
+    const redLetter = yield* verbum.redLetter;
     const destroyed = yield* Deferred.make<void>();
     const renderer = yield* Effect.acquireRelease(
       Effect.promise(() => createCliRenderer({ onDestroy: () => Deferred.doneUnsafe(destroyed, Exit.void) })),
@@ -127,6 +128,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
         colors,
         glyphs: glyphModeFor(process.env),
         motion: motionFor(process.env, process.stdout.isTTY),
+        redLetter,
       },
       renderer.root,
     ).pipe(Effect.provide(OpenTuiHost.layerFromRenderer(renderer)));
@@ -136,7 +138,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
   await Effect.runPromise(
     program.pipe(
       Effect.provide(
-        Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+        Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer, RememberRedLetter.layer).pipe(
           Layer.provideMerge(layer),
         ),
       ),

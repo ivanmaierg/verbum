@@ -187,6 +187,9 @@ const handlers = {
     }
     if (item.kind === "book") return chapterPhaseOf(s, item.suggestion);
     // Commands. Quit is run by the app (the reducer has no way to exit).
+    // Red letter is an option of the app: the palette closes, and the app
+    // turns the option.
+    if (item.id === "red-letter") return s.returnTo ?? s;
     if (item.id === "switch-translation" && s.returnTo?.kind === "loaded") {
       return {
         ...s.returnTo,

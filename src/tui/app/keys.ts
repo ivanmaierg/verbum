@@ -109,6 +109,8 @@ export function messageForKey(
     const action = VERSE_PICKER_KEYS[name];
     return action === undefined ? undefined : reader(action);
   }
+  // r turns the red letter option on or off, while a chapter is on screen.
+  if (name === "r" && state.kind === "loaded") return AppMessage.ToggledRedLetter();
   const action = READER_KEYS[name];
   return action === undefined ? undefined : reader(action);
 }
