@@ -7,7 +7,7 @@ import type { welcomeView } from "@/tui/app/welcome-view";
 
 export type { ScreenSize } from "@/tui/app/view-kit";
 export { readerView } from "@/tui/app/reader-view";
-export { welcomeView, bookVerseRows, BOOK_WIDTH } from "@/tui/app/welcome-view";
+export { welcomeView, enterHintFor } from "@/tui/app/welcome-view";
 
 // screen — the root of every view: the backdrop, then the content.
 export const screen = (
