@@ -72,9 +72,9 @@ describe("verbum follows no chosen URL", () => {
 describe("what a key of the TUI can do", () => {
   const tui = sources.filter((file) => file.path.startsWith("tui/"));
 
-  it("the TUI has exactly five commands with an effect outside the screen", () => {
+  it("the TUI has exactly six commands with an effect outside the screen", () => {
     const commands = tui.flatMap((file) => [...file.text.matchAll(/class (\w+) extends Command\.Service/g)].map((m) => m[1]!)).sort();
-    expect(commands).toEqual(["FetchChapter", "FetchTranslations", "RememberFavorites", "RememberRedLetter", "RememberSession"]);
+    expect(commands).toEqual(["FetchChapter", "FetchTranslations", "RememberFavorites", "RememberRedLetter", "RememberSession", "RememberTheme"]);
   });
 
   it("the TUI cannot run a sync or clear the cache: those are CLI commands only", () => {
