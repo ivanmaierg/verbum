@@ -48,6 +48,15 @@ const quit: Binding = { label: "q", description: "quit", handlers: { q: send(App
 const showKeys: Binding = { label: "?", description: "show the keys", handlers: { "?": send(AppMessage.OpenedKeys()) } };
 
 const welcomeQuery = (state: ReaderState) => (state.kind === "awaiting" ? state.query : "");
+
+// Where the reader types (the palette, the welcome prompt), q quits only
+// while nothing is typed. After the first character it is a letter, so a
+// query can hold a q. Ctrl+C quits everywhere (the host handles it).
+const quitWhenEmpty: Binding = {
+  label: "q",
+  description: "quit, when nothing is typed",
+  handlers: { q: (state) => (welcomeQuery(state) === "" ? AppMessage.RequestedQuit() : undefined) },
+};
 // Enter on the welcome prompt opens what was typed; an empty prompt does nothing.
 const submitWelcome: Handler = (state) =>
   welcomeQuery(state).trim() === "" ? undefined : AppMessage.DispatchedReaderAction({ action: { type: "QuerySubmitted" } });
@@ -70,7 +79,7 @@ export const KEYMAP: Record<KeyContext, readonly Binding[]> = {
     { label: "Tab", description: "complete the selected row", handlers: { tab: act({ type: "SuggestionAccepted" }) } },
     { label: "Enter", description: "open the selected row", input: ENTER },
     { label: "Esc", description: "return to the view behind", handlers: { escape: act({ type: "PaletteDismissed" }) } },
-    quit,
+    quitWhenEmpty,
   ],
   "chapter-grid": [
     {
@@ -86,7 +95,7 @@ export const KEYMAP: Record<KeyContext, readonly Binding[]> = {
     { label: "type", description: "a chapter number", input: [] },
     { label: "Tab Enter", description: "open the chapter", handlers: { tab: act({ type: "SuggestionAccepted" }) }, input: ENTER },
     { label: "Esc", description: "back to the books", handlers: { escape: act({ type: "PickerBackedOut" }) } },
-    quit,
+    // No q: the input holds the book name, so q is always a letter here.
   ],
   "verse-grid": [
     {
@@ -138,7 +147,7 @@ export const KEYMAP: Record<KeyContext, readonly Binding[]> = {
         down: send(AppMessage.OpenedPaletteFromWelcome()),
       },
     },
-    quit,
+    quitWhenEmpty,
   ],
   keys: [
     { label: "↑ ↓", description: "scroll", handlers: { up: send(AppMessage.ScrolledKeys({ by: -1 })), down: send(AppMessage.ScrolledKeys({ by: 1 })) } },

@@ -21,12 +21,17 @@ const isPrintable = (sequence: string | undefined): sequence is string =>
 //   - The context (keymap.ts, contextFor) says which rows of the keymap apply:
 //     the keys view when it is open, then the translation picker, the welcome
 //     screen, the palette and its grids, the verse grid, and reading.
-//   - q quits in every context but the translation picker, whose filter can
-//     need a q. Ctrl+C always quits too (the host handles it).
+//   - q quits where nothing is typed: reading, the verse grid, the keys
+//     view, and the palette and the welcome prompt while they are empty.
+//     Once a character is typed, q is a letter. The chapter grid's input
+//     always holds the book name, and the translation picker's filter takes
+//     every letter, so q is a letter there. Ctrl+C always quits (the host
+//     handles it).
 //   - A key with Ctrl or Meta is never ours: Ctrl+C must reach the host, and
 //     Ctrl+N is not "next chapter".
 //   - A named key wins over a printable row: on the welcome screen "/" opens
-//     the palette and "q" quits; every other character types.
+//     the palette and "q" quits an empty prompt; every other character types.
+//     A handler that returns nothing lets the key go on (a typed q).
 export function messageForKey(
   screen: Screen,
   state: ReaderState,
@@ -38,10 +43,9 @@ export function messageForKey(
   if (modifiers.ctrl === true || modifiers.meta === true) return undefined;
   const name = key.toLowerCase();
   const bindings = KEYMAP[contextFor(screen, state, keysOpen)];
-  for (const binding of bindings) {
-    const handler = binding.handlers?.[name];
-    if (handler !== undefined) return handler(state);
-  }
+  const handler = bindings.find((binding) => binding.handlers?.[name] !== undefined)?.handlers?.[name];
+  const handled = handler?.(state);
+  if (handled !== undefined) return handled;
   if (isPrintable(modifiers.sequence)) {
     for (const binding of bindings) {
       if (binding.printable !== undefined) return binding.printable(state, modifiers.sequence);

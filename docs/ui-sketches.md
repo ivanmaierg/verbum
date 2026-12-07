@@ -95,7 +95,7 @@ The first run, when there is no saved session. A start with a saved session open
      Ρ                                                                Σ Γ
      Χ                           ▸ john 3▌                            Η Ο
                                                                       Ν Σ
-                 ↵ open John 3   ·   / palette   ·   q quit           Π
+                 ↵ open John 3   ·   / palette                        Π
                                                                       Ρ   Ν
    Ν                                                                  Ο   Θ
 ────────────────────────────────────────────────────────────────────────────
@@ -107,11 +107,11 @@ The first run, when there is no saved session. A start with a saved session open
 - `VERB` is `text`, `VM` is `gold`. The version is `dim`. The rule is `stone` with a `gold` `✦`.
 - The incipit `I N · P R I N C I P I O · E R A T · V E R B V M` is `stone`. `Ioannes I, 1` is `dim`.
 - The prompt `▸` and the cursor `▌` are `signal`. What the reader typed is `text`.
-- The keys (`↵`, `/`, `q`) are `signal`, their words `dim`. The hint names what Enter does: `open John 3`, `browse John`.
+- The keys (`↵`, `/`, `q`) are `signal`, their words `dim`. The hint names what Enter does: `open John 3`, `browse John`. `q quit` shows only while the prompt is empty. The sketch has a typed prompt, so it has no `q quit`: once something is typed, `q` is a letter.
 - The HUD is the last row, as in the reading view.
 - **The rain** is the Greek of John 1:1 (`ΕΝ ΑΡΧΗ ΗΝ Ο ΛΟΓΟΣ …`) in four columns at each side. The head of a drop is `signal`; its tail fades into the ground. **The rain only uses blank cells**: a drop skips a row where its column is inside the row's content or next to it.
 
-**Keys:** the keys type the reference. Backspace removes. Enter opens it. `/`, Tab and the arrows open the palette, which keeps what was typed. `q` quits.
+**Keys:** the keys type the reference. Backspace removes. Enter opens it. `/`, Tab and the arrows open the palette, which keeps what was typed. `q` quits while the prompt is empty; once something is typed, `q` is a letter of the reference. Ctrl+C quits at any time.
 
 **Motion:** the rain moves every 110 ms. `VERBUM_NO_MOTION=1` stops it.
 
@@ -242,6 +242,7 @@ The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a shor
 - Tab completes the selected row: a book opens its chapter grid, a reference becomes the query.
 - Section headers are `dim`. The keys of the footer are `signal`, their words `dim`.
 - A query that does not parse shows `⚠ couldn't parse "…"` under the prompt (`⚠` in `amber`). The palette stays open.
+- **`q`** quits while the input is empty. Once something is typed, `q` is a letter, so a query can hold one, and the HUD behind drops `q quit`. In the chapter grid the input holds the book name, so `q` is always a letter there. Ctrl+C quits at any time.
 - **A reference or a chapter opened from the palette** loads as `n` and `p` do: the chapter the palette opened over stays on screen (see Loading).
 
 **The chapter grid** is the palette's second step, and **the verse grid** its third. Both are number grids in the same frame, 10 cells per row. The selected cell has the manicule, in `signal`.
@@ -278,7 +279,7 @@ The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a shor
 - **Order:** the favorites, then the translation being read, then the rest by language. With 1000+ translations from helloao.org, favorites turn the picker from "endless scroll" into "two keys".
 - **A row:** the favorite star in `gold`, the translation code in `lapis`, the name in `text`, the language in `dim`. The translation being read has `(current)`.
 - Every column is padded and cut by display width, so a name in any script keeps the frame's border in place.
-- **Keys:** type to filter. `↑ ↓` move. `Enter` switches. `Tab` toggles the favorite (not `f`: the filter takes every letter). `Esc` closes.
+- **Keys:** type to filter. `↑ ↓` move. `Enter` switches. `Tab` toggles the favorite (not `f`: the filter takes every letter). `Esc` closes. `q` is a letter here, also in an empty filter (a filter can start with it); Ctrl+C quits.
 
 ### CLAVES: the keys
 
@@ -310,6 +311,7 @@ The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a shor
 - **Opens** with `?` where there is no text input (reading, the verse grid), and with the palette's `Show keybindings` command. **Escape** closes it and returns to the view behind.
 - **Groups:** Reading, Palette, Chapter grid, Verse grid, Translation picker, Welcome, This list. The group names are `dim`.
 - **A row:** the key in `signal`, its description in `text`. `type` stands for the characters a text prompt takes.
+- **`q`** has the row `quit` where nothing is typed (Reading, Verse grid, This list) and `quit, when nothing is typed` in the Palette and Welcome groups. The Chapter grid and Translation picker groups have no `q` row: `q` is a letter there.
 - **It scrolls.** The list is taller than the frame, so `↑ ↓` scroll it one row at a time, and the footer says which rows are on screen (`rows 1-14 of 50`). No row is cut: every label and description fits the frame at 60 columns.
 - **It cannot drift from the real keys.** The view lists the keymap (`src/tui/app/keymap.ts`), and the key handler (`messageForKey`) handles a key only through the same keymap. A test fails when a handled key is not a row of the keymap, and when a row's key is not handled.
 - While it is open, no other overlay is drawn and the other keys do nothing.

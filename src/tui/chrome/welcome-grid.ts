@@ -99,8 +99,10 @@ export function welcomeContent(input: WelcomeInput): Cell[][] {
   // Row 15: the prompt, with its cursor. Row 17: the keys.
   place(15, [["signal", "▸ "], ["text", truncateWidth(input.query, Math.max(0, width - 8))], ["signal", "▌"]]);
   const separator: Segment = ["dim", "   ·   "];
-  const full: Segment[] = [["signal", "↵"], ["dim", ` ${input.enterHint}`], separator, ["signal", "/"], ["dim", " palette"], separator, ["signal", "q"], ["dim", " quit"]];
-  const short: Segment[] = [["signal", "↵"], ["dim", " open"], separator, ["signal", "/"], ["dim", " palette"], separator, ["signal", "q"], ["dim", " quit"]];
+  // q quits only an empty prompt; once something is typed, q is a letter.
+  const quit: Segment[] = input.query === "" ? [separator, ["signal", "q"], ["dim", " quit"]] : [];
+  const full: Segment[] = [["signal", "↵"], ["dim", ` ${input.enterHint}`], separator, ["signal", "/"], ["dim", " palette"], ...quit];
+  const short: Segment[] = [["signal", "↵"], ["dim", " open"], separator, ["signal", "/"], ["dim", " palette"], ...quit];
   place(17, segmentsWidth(full) <= width - 2 ? full : short);
 
   // The last two rows: the HUD's rule and the HUD.

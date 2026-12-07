@@ -50,6 +50,11 @@ describe("hintsFor (the key hints of a state, least needed first)", () => {
     expect(hintsFor(palette)).toEqual(["Tab complete", "↑↓ suggest", "Enter open", "q quit"]);
   });
 
+  // q is a letter once something is typed (keymap.ts).
+  it("palette: no q quit once something is typed", () => {
+    expect(hintsFor({ ...palette, query: "jo" })).toEqual(["Tab complete", "↑↓ suggest", "Enter open"]);
+  });
+
   it("the palette names Esc only when a view is behind it", () => {
     expect(hintsFor(palette).join(" ")).not.toContain("Esc");
     expect(hintsFor({ ...palette, returnTo: loaded })).toEqual([
