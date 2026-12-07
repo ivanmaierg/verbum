@@ -318,11 +318,25 @@ function preCommit(): void {
   scanSecrets(["git", "--pre-commit", "--staged"]);
 }
 
+// The lines git will keep. Git sets GIT_EDITOR=":" for the hook when no
+// editor opens (git commit -m or -F); then the default cleanup keeps "#"
+// lines. With an editor it drops them, and they are git's own template
+// (# Author: ... among them). commit.cleanup can choose either way.
+export function keptMessage(raw: string, editor = process.env.GIT_EDITOR, cleanup = commitCleanup()): string {
+  const text = raw.replace(/\r\n/g, "\n").split(/^# -+ >8 -+$/m)[0] ?? "";
+  const edited = editor !== ":";
+  const keep = cleanup === "verbatim" || cleanup === "whitespace" || (!edited && cleanup !== "strip");
+  return keep ? text : text.split("\n").filter((l) => !l.startsWith("#")).join("\n");
+}
+
+function commitCleanup(): string {
+  return run(["git", "config", "--get", "commit.cleanup"]).out.trim();
+}
+
 function commitMsg(file: string | undefined): void {
   if (file === undefined) throw new HookFailure("commit-msg needs the message file", [], "run it from git");
   const raw = readFileSync(file, "utf8");
-  // Every line up to the scissors: with `git commit -m`, git keeps "#" lines.
-  const found = messageFindings(raw.replace(/\r\n/g, "\n").split(/^# -+ >8 -+$/m)[0] ?? "", [...LINE_RULES, ...extraRules()]);
+  const found = messageFindings(keptMessage(raw), [...LINE_RULES, ...extraRules()]);
   if (found.length > 0) {
     throw new HookFailure(
       "private data in the commit message",

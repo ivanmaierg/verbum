@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitleaks, pinnedGitleaksVersion, withoutGitVariables } from "./check";
+import { gitleaks, keptMessage, pinnedGitleaksVersion, withoutGitVariables } from "./check";
 import {
   addedLines,
   blockedPath,
@@ -578,5 +578,26 @@ describe("the file size limit", () => {
     const blocked = sh(dir, ["git", "push", "-q", "origin", "main"]);
     expect(blocked.code).not.toBe(0);
     expect(blocked.out).toContain("big.bin: a file over 512 KiB");
+  });
+});
+
+describe("commit-msg and the lines git keeps", () => {
+  it("keeps # lines without an editor and drops them with one, unless commit.cleanup says otherwise", () => {
+    const raw = "docs: a\n\n# a line\n";
+    expect(keptMessage(raw, ":", "")).toContain("# a line");
+    expect(keptMessage(raw, "vim", "")).not.toContain("# a line");
+    expect(keptMessage(raw, ":", "strip")).not.toContain("# a line");
+    expect(keptMessage(raw, "vim", "verbatim")).toContain("# a line");
+    expect(keptMessage(raw, "vim", "whitespace")).toContain("# a line");
+  });
+
+  it("passes an edited commit whose template names another author with a personal address", () => {
+    const dir = repo();
+    stage(dir, "a.txt", "a\n");
+    const r = sh(dir, ["git", "commit", "-q", `--author=Other <${mail("other", "gmail.com")}>`], {
+      GIT_EDITOR: "sed -i.bak 1s/^/docs:\\ add\\ a/",
+    });
+    expect([r.code, r.out]).toEqual([0, ""]);
+    expect(ok(dir, ["git", "log", "-1", "--format=%s"]).trim()).toBe("docs: add a");
   });
 });
