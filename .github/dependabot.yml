@@ -1,7 +1,20 @@
-# Dependency updates: weekly, grouped, few open pull requests at a time.
+# Dependency updates: weekly, few open pull requests at a time.
 # Security updates for known advisories are on in the repository settings.
 # Commit messages follow Conventional Commits ("chore(deps): bump ..."), as the
 # Hooks check requires.
+#
+# Each group takes only minor and patch updates, so it can be merged as one
+# unit. A major update comes as its own pull request, one per package.
+#
+# Two major updates are ignored for now:
+# - @vercel/sandbox: the demo's sandbox client has not run on a real sandbox
+#   yet; it changes together with the first real deployment.
+# - typescript: a new TypeScript major is a change of its own (TypeScript 7
+#   removed the baseUrl option, for example).
+# GitHub's documentation marks `ignore` as an option that also applies to
+# security updates. So a security fix that exists only in a new major of these
+# two packages gets no automatic pull request; its Dependabot alert still
+# shows. Fixes inside the current major still come.
 version: 2
 updates:
   - package-ecosystem: "bun"
@@ -15,6 +28,10 @@ updates:
     groups:
       root:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "bun"
     directory: "/demo"
@@ -27,6 +44,12 @@ updates:
     groups:
       demo:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "@vercel/sandbox"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -39,3 +62,4 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
