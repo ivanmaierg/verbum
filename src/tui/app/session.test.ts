@@ -101,11 +101,11 @@ describe("favoritesToSave (favorite translations persist after a toggle)", () =>
   const opened = readerReducer(loaded(3, 0), { type: "TranslationPickerOpened" });
   const ready = readerReducer(opened, { type: "TranslationsFetched", translations, favorites: [makeTranslationId("BSB")] });
 
-  it("a toggle saves the new favorites list", () => {
+  it("a toggle saves one change: the id it added or removed", () => {
     const toggled = readerReducer(ready, { type: "TranslationFavoriteToggled" });
-    expect(favoritesToSave(ready, toggled)).toEqual([]);
+    expect(favoritesToSave(ready, toggled)).toEqual({ translationId: "BSB", favorite: false });
     const again = readerReducer(toggled, { type: "TranslationFavoriteToggled" });
-    expect(favoritesToSave(toggled, again)).toEqual(["BSB"]);
+    expect(favoritesToSave(toggled, again)).toEqual({ translationId: "BSB", favorite: true });
   });
 
   it("loading the saved favorites, moving or filtering saves nothing", () => {

@@ -9,7 +9,12 @@ import { App } from "@/tui/app/app";
 import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
 import { Verbum } from "@/core/verbum";
 import type { Session } from "@/core/protocol";
-import { memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
+import { PREFERENCES_FILE, jsonPreferencesStoreLayer, memoryPreferencesStoreLayer } from "@/api/json-preferences-store";
+import { BunServices } from "@effect/platform-bun";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { makeTranslationId } from "@/domain/translations";
 import { stubRepositoryLayer, verbumOver, noCacheLayer } from "@/testing/stub-layers";
 import { SPINNER_FRAMES } from "@/cli/loading";
 
@@ -89,6 +94,58 @@ describe("TUI session (Ivan, option B)", () => {
       translationId: "BSB",
       translationName: "Berean Standard Bible",
     });
+  });
+});
+
+// Existing behavior kept by the preferences hardening (review of PR #31): a
+// real preferences.json reopens the last translation and position, and the
+// picker lists the saved favorites first.
+describe("TUI over a real preferences.json", () => {
+  it("reopens the last translation and position, and lists the favorites first", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "verbum-tui-prefs-"));
+    try {
+      writeFileSync(
+        join(dir, PREFERENCES_FILE),
+        JSON.stringify({ version: 1, session: kjvJohn3v2, favorites: ["WEB"] }),
+      );
+      const translation = (id: string, name: string) => ({
+        id: makeTranslationId(id),
+        name,
+        language: "eng",
+        languageEnglishName: "English",
+        textDirection: "ltr" as const,
+      });
+      const repository = stubRepositoryLayer(
+        (translationId, book, chapter) =>
+          Effect.succeed({
+            translationId,
+            book,
+            chapter,
+            verses: [1, 2, 3].map((n) => ({ number: n, text: n === 1 ? chapterText(chapter) : `verse ${n}` })),
+          }),
+        () => Effect.succeed([translation("BSB", "Berean Standard Bible"), translation("KJV", "King James Version"), translation("WEB", "World English Bible")]),
+      );
+      const preferences = jsonPreferencesStoreLayer(dir).pipe(Layer.provide(BunServices.layer));
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          const resume = (yield* (yield* Verbum).lastSession) ?? null;
+          const app = yield* OpenTuiTest.mount(App, { columns: 100, resume }, { width: 100, height: 30 });
+          const reopened = yield* frameWith(app, chapterText(3));
+          yield* app.pressKey("t");
+          const picker = yield* frameWith(app, "World English Bible");
+          return { reopened, picker };
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(commands.pipe(Layer.provideMerge(verbumOver(repository, noCacheLayer, preferences)))),
+        ),
+      );
+      expect(result.reopened).toContain("JHN 3 — King James Version");
+      expect(result.reopened).toMatch(/▶\s+2 verse 2/);
+      const firstRow = result.picker.split("\n").find((l) => l.includes("▶"));
+      expect(firstRow).toContain("▶ ★ World English Bible");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

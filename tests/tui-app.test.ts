@@ -3,7 +3,8 @@
 // real adapter over a stub fetch.
 
 import { describe, it, expect } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Deferred, Effect, Layer, Logger, Ref, References } from "effect";
+import { PreferencesError } from "@/domain/errors";
 import { OpenTuiTest } from "@effect/ui-opentui/testing";
 import { App } from "@/tui/app/app";
 import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
@@ -185,5 +186,115 @@ describe("TUI app (OpenTUI test renderer)", () => {
     expect(result.unstarred).not.toContain("★ World English Bible");
     expect(result.afterRemove).toEqual([]);
     expect(result.afterAdd).toEqual(["ENGWEBP"]);
+  });
+
+  // Rule 3 (review of PR #31, R3-003): saves land in the order they were
+  // made. Two quick Tabs: the first save (add) is slow, the second (remove)
+  // is fast; the file must end with the newer state, which the screen shows.
+  it("rapid toggles: a slower earlier save never lands after a newer one", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        const calls = yield* Ref.make(0);
+        // The memory store, with its first favorite save held at the gate.
+        const preferences = Layer.effect(
+          PreferencesStore,
+          Effect.gen(function* () {
+            const inner = yield* PreferencesStore;
+            return {
+              ...inner,
+              setFavorite: (id: string, favorite: boolean) =>
+                Ref.getAndUpdate(calls, (n) => n + 1).pipe(
+                  Effect.flatMap((n) => (n === 0 ? Deferred.await(gate) : Effect.void)),
+                  Effect.andThen(inner.setFavorite(id, favorite)),
+                ),
+            } satisfies PreferencesStoreShape;
+          }),
+        ).pipe(Layer.provide(memoryPreferencesStoreLayer()));
+        const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+        const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+          Layer.provideMerge(VerbumLayer),
+          Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
+          Layer.provideMerge(preferences),
+        );
+        return yield* Effect.gen(function* () {
+          const store = yield* PreferencesStore;
+          const app = yield* mountApp();
+          yield* app.pressKey("x");
+          yield* app.settle;
+          yield* app.typeText("john 3");
+          yield* app.pressEnter;
+          yield* frameWith(app, "Nicodemus");
+          yield* app.pressKey("t");
+          yield* frameWith(app, "World English Bible");
+          yield* app.pressKey("\t"); // add the highlighted translation: held at the gate
+          yield* app.settle;
+          yield* app.pressKey("\t"); // remove it again: fast
+          yield* app.settle;
+          yield* Effect.sleep("50 millis");
+          yield* Deferred.succeed(gate, undefined);
+          for (let i = 0; i < 50 && (yield* Ref.get(calls)) < 2; i++) yield* Effect.sleep("20 millis");
+          yield* Effect.sleep("50 millis");
+          return { frame: yield* app.render, saved: yield* store.loadFavorites };
+        }).pipe(Effect.scoped, Effect.provide(layer));
+      }),
+    );
+    const highlighted = result.frame.split("\n").find((l) => l.includes("▶"));
+    expect(highlighted).not.toContain("★"); // the screen: not a favorite
+    expect(result.saved).toEqual([]); // the store agrees
+  });
+
+  // R4-002 (review of PR #32): a save that fails is not shown on screen, but
+  // it leaves a debug trace with the PreferencesError.
+  it("a failed favorite save leaves a debug log entry", async () => {
+    const entries: Array<{ level: string; text: string }> = [];
+    // Settles when the trace arrives: the test waits on it, not on a clock.
+    let traced: () => void = () => {};
+    const tracedOnce = new Promise<void>((resolve) => (traced = resolve));
+    const capture = Logger.layer([
+      Logger.make(({ logLevel, message }) => {
+        entries.push({ level: logLevel, text: JSON.stringify(message) });
+        if (JSON.stringify(message).includes("favorite")) traced();
+      }),
+    ]);
+    const failing = Layer.effect(
+      PreferencesStore,
+      Effect.gen(function* () {
+        const inner = yield* PreferencesStore;
+        return {
+          ...inner,
+          setFavorite: () => Effect.fail(PreferencesError.make({ message: "cannot read preferences.json" })),
+        } satisfies PreferencesStoreShape;
+      }),
+    ).pipe(Layer.provide(memoryPreferencesStoreLayer()));
+    const repository = HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer));
+    const layer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, RememberSession.layer, RememberFavorites.layer).pipe(
+      Layer.provideMerge(VerbumLayer),
+      Layer.provide(Layer.mergeAll(repository, noCacheLayer)),
+      Layer.provideMerge(failing),
+    );
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const app = yield* mountApp();
+        yield* app.pressKey("x");
+        yield* app.settle;
+        yield* app.typeText("john 3");
+        yield* app.pressEnter;
+        yield* frameWith(app, "Nicodemus");
+        yield* app.pressKey("t");
+        yield* frameWith(app, "World English Bible");
+        yield* app.pressKey("\t");
+        yield* Effect.promise(() => tracedOnce).pipe(Effect.timeout("10 seconds"));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layer),
+        Effect.provide(capture),
+        Effect.provideService(References.MinimumLogLevel, "Debug"),
+      ),
+    );
+    const trace = entries.find((e) => e.text.includes("favorite"));
+    expect(trace?.level).toBe("Debug");
+    expect(trace?.text).toContain("PreferencesError");
+    expect(trace?.text).toContain("cannot read preferences.json");
   });
 });

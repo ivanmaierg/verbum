@@ -1,11 +1,14 @@
 // Why: ADR 0008 — preferences live in one small JSON file in the platform
 // config directory (or $VERBUM_CONFIG_DIR). Reading is Schema-checked: a
 // missing, corrupt or old file means "no saved session" and "no favorites".
-// Writing never fails the caller. The store is separate from the chapter
+// A file that exists but cannot be read is never overwritten: the save fails
+// with PreferencesError, which the app ignores. The store is separate from the chapter
 // cache, so `verbum cache clear` does not forget where you were.
 
-import { Effect, Layer, Ref, Schema, Semaphore } from "effect";
+import { Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
 import { FileSystem, Path } from "effect";
+import { TranslationIdSchema } from "@/domain/schemas";
+import { PreferencesError } from "@/domain/errors";
 import {
   PreferencesStore,
   Session,
@@ -14,17 +17,37 @@ import {
 
 export const PREFERENCES_FILE = "preferences.json";
 
-// Version 1. Both keys are optional: a file from before favorites has only
-// `session`, and a reader can favorite a translation before any session.
-const PreferencesFile = Schema.Struct({
-  version: Schema.Literal(1),
-  session: Schema.optionalKey(Session),
-  favorites: Schema.optionalKey(Schema.Array(Schema.String)),
-});
-type PreferencesFile = typeof PreferencesFile.Type;
+// Version 1: { version: 1, session?, favorites? }. Both keys are optional: a
+// file from before favorites has only `session`, and a reader can favorite a
+// translation before any session.
+//
+// Each key decodes on its own (review of PR #31): a bad `favorites` value
+// does not lose the session, and the other way round. A save replaces only
+// its own key and writes every other key back as it was read.
+type RawFile = { readonly version: 1; readonly [key: string]: unknown };
 
-const decodeFile = Schema.decodeUnknownEffect(PreferencesFile);
-const EMPTY: PreferencesFile = { version: 1 };
+const EMPTY: RawFile = { version: 1 };
+
+// The parsed JSON, when it is a version-1 object; anything else (corrupt
+// JSON, another shape, another version) reads as an empty file, and the
+// next save replaces it.
+const toRawFile = (json: unknown): RawFile =>
+  typeof json === "object" && json !== null && !Array.isArray(json) && (json as RawFile).version === 1
+    ? (json as RawFile)
+    : EMPTY;
+
+const decodeSession = Schema.decodeUnknownOption(Session);
+const isTranslationId = Schema.is(TranslationIdSchema);
+
+const sessionOf = (file: RawFile): Session | undefined => Option.getOrUndefined(decodeSession(file.session));
+
+// Favorite ids are non-empty strings; any other entry is dropped (R3-004).
+const favoritesOf = (file: RawFile): ReadonlyArray<string> =>
+  Array.isArray(file.favorites) ? file.favorites.filter(isTranslationId) : [];
+
+// The favorites after adding (at the end, once) or removing one id.
+const withFavorite = (ids: ReadonlyArray<string>, id: string, favorite: boolean): ReadonlyArray<string> =>
+  favorite ? (ids.includes(id) ? ids : [...ids, id]) : ids.filter((x) => x !== id);
 
 export const makeJsonPreferencesStore = (directory: string) =>
   Effect.gen(function* () {
@@ -35,30 +58,78 @@ export const makeJsonPreferencesStore = (directory: string) =>
     // writes it back, so two saves at once must not interleave.
     const writes = yield* Semaphore.make(1);
 
-    const readPreferences = fs.readFileString(file).pipe(
-      Effect.flatMap((raw) => Effect.try(() => JSON.parse(raw) as unknown)),
-      Effect.flatMap(decodeFile),
-      Effect.orElseSucceed(() => EMPTY),
+    // Only a missing file reads as empty (R3-002). Any other read error is a
+    // PreferencesError: a save must not overwrite a file it could not read.
+    const readPreferences: Effect.Effect<RawFile, PreferencesError> = fs.readFileString(file).pipe(
+      Effect.map((raw) => {
+        try {
+          return toRawFile(JSON.parse(raw));
+        } catch {
+          return EMPTY; // corrupt JSON: the next save replaces it
+        }
+      }),
+      Effect.catchTag("PlatformError", (error) =>
+        error.reason._tag === "NotFound"
+          ? Effect.succeed(EMPTY)
+          : Effect.fail(PreferencesError.make({ message: `cannot read ${file}: ${error.message}` })),
+      ),
     );
 
-    const update = (change: (prefs: PreferencesFile) => PreferencesFile) =>
-      writes.withPermits(1)(
-        readPreferences.pipe(
-          Effect.map(change),
-          Effect.flatMap((prefs) =>
-            fs.makeDirectory(directory, { recursive: true }).pipe(
-              Effect.andThen(fs.writeFileString(file, JSON.stringify(prefs, null, 2) + "\n")),
-            ),
-          ),
-          Effect.ignore,
-        ),
-      );
+    // Loads never fail the app: an unreadable file means "nothing saved".
+    const loadPreferences = Effect.orElseSucceed(readPreferences, () => EMPTY);
+
+    // Writes a temporary file next to preferences.json, then renames it over
+    // the file (R4-001): a crash mid-write leaves the old file whole.
+    // A symlinked preferences.json (for example into a dotfiles repository)
+    // stays a link: the save resolves the real path, writes the temporary
+    // file next to it and renames over it. The file keeps its permission
+    // bits (review of PR #32: R1-001, R4-001, R3-001). A new file gets the
+    // default mode.
+    // A dangling link (its target not created yet) also stays a link: the
+    // save creates the target (second review pass, R3-001).
+    const danglingLinkTarget = fs.readLink(file).pipe(
+      Effect.map((link) => ({ target: path.resolve(directory, link), mode: undefined })),
+    );
+    const existingTarget = fs.realPath(file).pipe(
+      Effect.flatMap((target) =>
+        Effect.map(fs.stat(target), (info): { target: string; mode: number | undefined } => ({
+          target,
+          mode: info.mode & 0o7777,
+        })),
+      ),
+      Effect.catch(() => danglingLinkTarget),
+      Effect.option,
+    );
+
+    const writeAtomically = (prefs: RawFile) =>
+      Effect.gen(function* () {
+        yield* fs.makeDirectory(directory, { recursive: true });
+        const existing = Option.getOrUndefined(yield* existingTarget);
+        const target = existing?.target ?? file;
+        const temporary = path.join(
+          path.dirname(target),
+          `${path.basename(target)}.${process.pid}.${crypto.randomUUID()}.tmp`,
+        );
+        yield* fs.writeFileString(temporary, JSON.stringify(prefs, null, 2) + "\n").pipe(
+          Effect.andThen(existing?.mode === undefined ? Effect.void : fs.chmod(temporary, existing.mode)),
+          Effect.andThen(fs.rename(temporary, target)),
+          Effect.tapError(() => Effect.ignore(fs.remove(temporary))),
+        );
+      }).pipe(Effect.mapError((error) => PreferencesError.make({ message: `cannot write ${file}: ${error.message}` })));
+
+    // A save re-reads the file inside the lock and applies one change to it
+    // (R4-003): another verbum process that saved in the meantime keeps its
+    // data. The lock orders saves in this process; across processes the
+    // window is the few microseconds between the read and the rename.
+    const update = (change: (prefs: RawFile) => RawFile) =>
+      writes.withPermits(1)(readPreferences.pipe(Effect.map(change), Effect.flatMap(writeAtomically)));
 
     return {
-      loadSession: Effect.map(readPreferences, (prefs) => prefs.session),
+      loadSession: Effect.map(loadPreferences, sessionOf),
       saveSession: (session: Session) => update((prefs) => ({ ...prefs, session })),
-      loadFavorites: Effect.map(readPreferences, (prefs) => prefs.favorites ?? []),
-      saveFavorites: (ids: ReadonlyArray<string>) => update((prefs) => ({ ...prefs, favorites: [...ids] })),
+      loadFavorites: Effect.map(loadPreferences, favoritesOf),
+      setFavorite: (id: string, favorite: boolean) =>
+        update((prefs) => ({ ...prefs, favorites: withFavorite(favoritesOf(prefs), id, favorite) })),
     } satisfies PreferencesStoreShape;
   });
 
@@ -76,7 +147,7 @@ export const memoryPreferencesStoreLayer = (initial?: Session, initialFavorites:
         loadSession: Ref.get(session),
         saveSession: (value: Session) => Ref.set(session, value),
         loadFavorites: Ref.get(favorites),
-        saveFavorites: (ids: ReadonlyArray<string>) => Ref.set(favorites, [...ids]),
+        setFavorite: (id: string, favorite: boolean) => Ref.update(favorites, (ids) => withFavorite(ids, id, favorite)),
       } satisfies PreferencesStoreShape;
     }),
   );

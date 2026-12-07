@@ -66,7 +66,7 @@ const commandsFor = (prev: ReaderState, next: ReaderState) => {
     ...((session) => (session === undefined ? [] : [RememberSession.make({ session })]))(
       sessionToSave(prev, next),
     ),
-    ...((favorites) => (favorites === undefined ? [] : [RememberFavorites.make({ favorites })]))(
+    ...((change) => (change === undefined ? [] : [RememberFavorites.make(change)]))(
       favoritesToSave(prev, next),
     ),
   ];

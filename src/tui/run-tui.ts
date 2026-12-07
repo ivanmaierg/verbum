@@ -3,11 +3,31 @@
 // owns the renderer and returns when it is destroyed: `q`, Ctrl+C or an exit
 // signal. Does NOT call process.exit — that's the entry point's job.
 
-import { Effect, Layer } from "effect";
+import { appendFileSync } from "node:fs";
+import { Effect, Layer, Logger, References } from "effect";
 import { OpenTuiHost } from "@effect/ui-opentui";
 import { Verbum } from "@/core/verbum";
 import { App } from "@/tui/app/app";
 import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } from "@/tui/app/fetch-chapter";
+
+// debugLogLayer — with VERBUM_DEBUG_LOG=<file>, debug log entries (such as a
+// preference save that failed, R4-002) are appended to that file. Off by
+// default: the terminal belongs to the TUI, so nothing is logged to it.
+export const debugLogLayer = (file: string | undefined): Layer.Layer<never> =>
+  file === undefined || file === ""
+    ? Layer.empty
+    : Layer.mergeAll(
+        Logger.layer([
+          Logger.make(({ date, logLevel, message }) => {
+            try {
+              appendFileSync(file, `${date.toISOString()} ${logLevel} ${JSON.stringify(message)}\n`);
+            } catch {
+              // A debug log that cannot be written is not worth stopping the app.
+            }
+          }),
+        ]),
+        Layer.succeed(References.MinimumLogLevel, "Debug"),
+      );
 
 export const MIN_COLUMNS = 60;
 export const MIN_ROWS = 20;
@@ -51,6 +71,7 @@ export async function runTui(layer: Layer.Layer<Verbum>): Promise<void> {
           Layer.provideMerge(layer),
         ),
       ),
+      Effect.provide(debugLogLayer(process.env.VERBUM_DEBUG_LOG)),
     ),
   );
 }
