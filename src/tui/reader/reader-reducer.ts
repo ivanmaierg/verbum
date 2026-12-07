@@ -2,6 +2,7 @@ import { parseReference } from "@/domain/reference";
 import { suggestBooks } from "@/domain/book-suggestions";
 import { chaptersForBook } from "@/domain/book-chapters";
 import { bookIdFromCanonical } from "@/domain/book-id";
+import { displayNameFor } from "@/domain/book-suggestions";
 import { DEFAULT_TRANSLATION_ID } from "@/domain/translations";
 import type { Translation, TranslationId } from "@/domain/translations";
 // The state and action types come from their Schemas (reader-state.ts).
@@ -56,6 +57,32 @@ export function withTranslation<T extends TranslationFields>(base: T, src: Trans
 }
 
 type Awaiting = Extract<ReaderState, { kind: "awaiting" }>;
+type Loaded = Extract<ReaderState, { kind: "loaded" }>;
+
+// A chapter with its pickers closed and no notice: the page a load leaves.
+const pageOf = (s: Loaded): Loaded => {
+  const { notice: _notice, ...page } = s;
+  return { ...page, versePicker: null, translationPicker: null };
+};
+
+// The load of another chapter or translation from a chapter on screen. The
+// chapter stays behind the load (returnTo).
+const loadFrom = (s: Loaded, chapter: number, translation: TranslationFields): ReaderState => ({
+  kind: "loading",
+  ref: chapter === s.ref.chapter ? s.ref : { ...s.ref, chapter, verses: { start: 1, end: 1 } },
+  intent: "view",
+  returnTo: pageOf(s),
+  translationId: translation.translationId,
+  translationName: translation.translationName,
+});
+
+// failureNotice — what the HUD says when a load from a chapter on screen fails.
+const failureNotice = (a: Extract<ReaderAction, { type: "FetchFailed" }>, translationName: string): string => {
+  const chapter = `${displayNameFor(a.ref.book)} ${a.ref.chapter}`;
+  if (a.reason._tag === "ChapterNotFound" || a.reason._tag === "BookNotFound") return `${chapter} is not in ${translationName}`;
+  if (a.reason._tag === "NetworkError") return `could not load ${chapter}: network unreachable`;
+  return `could not load ${chapter}`;
+};
 
 // paletteItemsOf — the palette's rows (References, Books, Commands) for a
 // palette in its book phase; empty for every other state. The selection
@@ -179,20 +206,26 @@ const handlers = {
     return { kind: "loaded", passage: a.passage, ref: s.ref, cursorIndex, pageStartIndex, versePicker, translationPicker: null, translationId: s.translationId, translationName: s.translationName };
   },
 
-  FetchFailed: (s: ReaderState, a: Extract<ReaderAction, { type: "FetchFailed" }>): ReaderState =>
-    s.kind === "loading"
-      ? { kind: "network-error", ref: a.ref, reason: a.reason, translationId: s.translationId, translationName: s.translationName }
-      : s,
+  // A failed load returns to the chapter it left, with a notice. Only a load
+  // with no chapter behind it (a first reference) becomes the error page.
+  FetchFailed: (s: ReaderState, a: Extract<ReaderAction, { type: "FetchFailed" }>): ReaderState => {
+    if (s.kind !== "loading") return s;
+    if (s.returnTo !== undefined) return { ...s.returnTo, notice: failureNotice(a, s.translationName) };
+    return { kind: "network-error", ref: a.ref, reason: a.reason, translationId: s.translationId, translationName: s.translationName };
+  },
 
-  ChapterAdvanced: (s: ReaderState, _a: Extract<ReaderAction, { type: "ChapterAdvanced" }>): ReaderState =>
-    s.kind === "loaded"
-      ? { kind: "loading", ref: { ...s.ref, chapter: s.ref.chapter + 1, verses: { start: 1, end: 1 } }, intent: "view", translationId: s.translationId, translationName: s.translationName }
-      : s,
+  // n and p stop at the ends of the book: the chapter stays, and a notice
+  // says why. A chapter number the book does not have is never requested.
+  ChapterAdvanced: (s: ReaderState, _a: Extract<ReaderAction, { type: "ChapterAdvanced" }>): ReaderState => {
+    if (s.kind !== "loaded") return s;
+    if (s.ref.chapter >= chaptersForBook(s.ref.book)) return { ...s, notice: "last chapter reached" };
+    return loadFrom(s, s.ref.chapter + 1, s);
+  },
 
   ChapterRetreated: (s: ReaderState, _a: Extract<ReaderAction, { type: "ChapterRetreated" }>): ReaderState => {
     if (s.kind !== "loaded") return s;
-    if (s.ref.chapter <= 1) return s;
-    return { kind: "loading", ref: { ...s.ref, chapter: s.ref.chapter - 1, verses: { start: 1, end: 1 } }, intent: "view", translationId: s.translationId, translationName: s.translationName };
+    if (s.ref.chapter <= 1) return { ...s, notice: "first chapter reached" };
+    return loadFrom(s, s.ref.chapter - 1, s);
   },
 
   // The palette remembers the view it opened over, so Escape can return to it.
@@ -396,7 +429,7 @@ const handlers = {
     if (s.kind !== "loaded" || s.translationPicker === null || s.translationPicker.status !== "ready") return s;
     if (s.translationPicker.visibleItems.length === 0) return s;
     const chosen = s.translationPicker.visibleItems[s.translationPicker.selectedIndex]!;
-    return { kind: "loading", ref: s.ref, intent: "view", translationId: chosen.id, translationName: chosen.name };
+    return loadFrom(s, s.ref.chapter, { translationId: chosen.id, translationName: chosen.name });
   },
 
   TranslationPickerDismissed: (s: ReaderState, _a: Extract<ReaderAction, { type: "TranslationPickerDismissed" }>): ReaderState => {
@@ -426,6 +459,11 @@ const handlers = {
   ) => ReaderState;
 };
 
+const withoutNotice = (s: Loaded): Loaded => {
+  const { notice: _notice, ...rest } = s;
+  return rest;
+};
+
 // paginate — how the chapter splits into pages; the app passes the paging of
 // the terminal (reader-layout.ts).
 export function readerReducer(
@@ -433,8 +471,11 @@ export function readerReducer(
   action: ReaderAction,
   paginate: Paginate = DEFAULT_PAGES,
 ): ReaderState {
+  // A notice lasts until the next action: it is cleared before the action is
+  // handled, and the handler may set a new one.
+  const current = state.kind === "loaded" && state.notice !== undefined ? withoutNotice(state) : state;
   return (handlers[action.type] as (s: ReaderState, a: ReaderAction, p: Paginate) => ReaderState)(
-    state,
+    current,
     action,
     paginate,
   );
