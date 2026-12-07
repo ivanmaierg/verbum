@@ -10,6 +10,7 @@ import { FetchChapter, FetchTranslations, RememberFavorites, RememberSession } f
 import { HelloAoBibleRepositoryLayer } from "@/api/hello-ao-bible-repository";
 import { jsonResponse, stubFetch, verbumOver } from "@/testing/stub-layers";
 import { displayWidth } from "@/tui/reader/reader-layout";
+import { PALETTES, type ColorDepth, type ThemeName } from "@/tui/theme/theme";
 import fixtureJson from "@/api/__fixtures__/john-3-bsb.json" with { type: "json" };
 import translationsJson from "@/api/__fixtures__/available-translations.json" with { type: "json" };
 
@@ -24,14 +25,22 @@ const appLayer = Layer.mergeAll(FetchChapter.layer, FetchTranslations.layer, Rem
   Layer.provide(verbumOver(HelloAoBibleRepositoryLayer.pipe(Layer.provide(fetch.httpLayer)))),
 );
 
-const mountAt = (width: number, height: number) =>
-  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null }, { width, height });
+type Look = { readonly theme: ThemeName; readonly colors: ColorDepth };
+const FRESCO: Look = { theme: "fresco", colors: "truecolor" };
+
+const mountAt = (width: number, height: number, look: Look = FRESCO) =>
+  OpenTuiTest.mount(App, { columns: width, rows: height, resume: null, ...look }, { width, height });
 type Mounted = Effect.Success<ReturnType<typeof mountAt>>;
 
-const runAt = <A>(width: number, height: number, script: (app: Mounted) => Effect.Effect<A>) =>
+const runAt = <A>(
+  width: number,
+  height: number,
+  script: (app: Mounted) => Effect.Effect<A>,
+  look: Look = FRESCO,
+) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const app = yield* mountAt(width, height);
+      const app = yield* mountAt(width, height, look);
       return yield* script(app);
     }).pipe(Effect.scoped, Effect.provide(appLayer)),
   );
@@ -83,8 +92,60 @@ describe("TUI colors", () => {
     // Verse 2: verse 1 has the cursor and its accent color.
     const verse = visible.find((s) => s.text.includes("He came to Jesus"));
     expect(verse?.fg.intent).toBe("default");
-    const forcedWhite = visible.filter((s) => s.fg.intent === "rgb" && s.fg.toInts().slice(0, 3).join() === "255,255,255");
+    // Blank cells too: the backdrop gives them the default foreground.
+    const forcedWhite = spans.filter((s) => s.fg.intent === "rgb" && s.fg.toInts().slice(0, 3).join() === "255,255,255");
     expect(forcedWhite.map((s) => s.text)).toEqual([]);
+  });
+});
+
+describe("TUI themes", () => {
+  const spansOfJohn3 = (look: Look) =>
+    runAt(
+      96,
+      32,
+      (app) =>
+        Effect.gen(function* () {
+          yield* openJohn3(app);
+          return app.setup.captureSpans().lines.flatMap((line) => line.spans);
+        }),
+      look,
+    );
+  const hexOf = (fg: { toInts(): number[] }) =>
+    "#" + fg.toInts().slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+
+  for (const theme of ["fresco", "incunable"] as const) {
+    it(`${theme}: the cursor is the signal color, the frame is stone, the text is the terminal's`, async () => {
+      const spans = await spansOfJohn3({ theme, colors: "truecolor" });
+      const cursor = spans.find((s) => s.text.includes("▶"));
+      const frame = spans.find((s) => s.text.includes("┌"));
+      const verse = spans.find((s) => s.text.includes("He came to Jesus"));
+      expect(hexOf(cursor!.fg)).toBe(PALETTES[theme].signal);
+      expect(hexOf(frame!.fg)).toBe(PALETTES[theme].stone);
+      expect(verse?.fg.intent).toBe("default");
+    });
+  }
+
+  it("the focused verse's text is not recolored: only its marker and number are", async () => {
+    const spans = await spansOfJohn3(FRESCO);
+    const focusedText = spans.find((s) => s.text.includes("Nicodemus"));
+    expect(focusedText?.fg.intent).toBe("default");
+    // The marker and the number share one style, so they are one span.
+    const focus = spans.find((s) => s.text.includes("▶"));
+    expect(focus?.text).toMatch(/▶\s+1 /);
+    expect(hexOf(focus!.fg)).toBe(PALETTES.fresco.signal);
+  });
+
+  it("NO_COLOR: no color at all; the frame still draws", async () => {
+    const spans = await spansOfJohn3({ theme: "fresco", colors: "none" });
+    expect(spans.filter((s) => s.fg.intent !== "default").map((s) => s.text)).toEqual([]);
+    expect(spans.some((s) => s.text.includes("┌"))).toBe(true);
+    expect(spans.some((s) => s.text.includes("▶"))).toBe(true);
+  });
+
+  it("16 colors: only the terminal's own palette slots", async () => {
+    const spans = await spansOfJohn3({ theme: "fresco", colors: "ansi16" });
+    expect(spans.filter((s) => s.fg.intent === "rgb").map((s) => s.text)).toEqual([]);
+    expect(spans.find((s) => s.text.includes("▶"))?.fg.intent).toBe("indexed");
   });
 });
 

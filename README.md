@@ -30,6 +30,8 @@ Chapters are cached on disk after the first read (the platform cache directory, 
 
 In the TUI: type a reference (`john 3`) and press Enter; `↑ ↓` move between verses, `[ ]` turn pages, `n p` go to the next or previous chapter (already loaded in the background), `t` picks a translation (type to filter, Enter to switch), `/` opens the palette, `q` quits. The next start reopens where you left off (chapter, verse and translation, saved in the platform config directory or `$VERBUM_CONFIG_DIR`). While a chapter that is not cached yet loads, the current page stays on screen, dimmed.
 
+The TUI has two themes: **Fresco** for a dark terminal and **Incunable** for a light one. verbum asks the terminal which one it is. It never paints the background, and verse text uses the terminal's own text color. `VERBUM_THEME=fresco` or `VERBUM_THEME=incunable` chooses a theme, and `NO_COLOR=1` turns colors off. In the palette, `Esc` returns to the chapter.
+
 Exit codes: `0` success, `1` the passage could not be fetched (network, missing verse or chapter), `2` usage error (bad reference or bad flag).
 
 Both modes call the same use cases. Only the presentation layer differs.

@@ -36,7 +36,7 @@ const runApp = <A>(script: (app: Effect.Success<ReturnType<typeof mountApp>>) =>
     }).pipe(Effect.scoped, Effect.provide(appLayer)),
   );
 
-const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null }, { width: 100, height: 30 });
+const mountApp = () => OpenTuiTest.mount(App, { columns: 100, rows: 30, resume: null, theme: "fresco", colors: "truecolor" }, { width: 100, height: 30 });
 
 // Waits until the frame contains `text` (the fetch runs on a fiber); fails
 // with a clear message after ~2 s instead of returning a stale frame.
