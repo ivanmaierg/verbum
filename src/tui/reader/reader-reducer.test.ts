@@ -334,6 +334,7 @@ describe("readerReducer", () => {
         phase: "book",
         chapters: [],
         bookChosen: null,
+        returnTo: state as Extract<ReaderState, { kind: "loaded" }>,
       });
     });
 
@@ -349,6 +350,7 @@ describe("readerReducer", () => {
         phase: "book",
         chapters: [],
         bookChosen: null,
+        returnTo: state,
       });
     });
 
@@ -1286,22 +1288,23 @@ describe("readerReducer", () => {
       expect(picker(next).selectedIndex).toBe(0);
     });
 
-    it("with no favorites the order is unchanged", () => {
-      expect(ids(fetchedWith([]))).toEqual(["KJV", "LSG", "BSB"]);
+    it("with no favorites the translation being read comes first, the rest in their order", () => {
+      expect(ids(fetchedWith([]))).toEqual(["BSB", "KJV", "LSG"]);
     });
 
     it("a saved favorite that the source no longer lists is kept but not shown", () => {
       const gone = makeTranslationId("GONE");
       const next = fetchedWith([gone, LSG]);
-      expect(ids(next)).toEqual(["LSG", "KJV", "BSB"]);
+      expect(ids(next)).toEqual(["LSG", "BSB", "KJV"]);
       expect(picker(next).favorites).toEqual([gone, LSG]);
     });
 
     it("TranslationFavoriteToggled marks the highlighted translation, moves it up and keeps it highlighted", () => {
-      const onLsg = dispatch(fetchedWith([]), { type: "TranslationPickerMovedDown" });
+      const onKjv = dispatch(fetchedWith([]), { type: "TranslationPickerMovedDown" });
+      const onLsg = dispatch(onKjv, { type: "TranslationPickerMovedDown" });
       const next = dispatch(onLsg, { type: "TranslationFavoriteToggled" });
       expect(picker(next).favorites).toEqual([LSG]);
-      expect(ids(next)).toEqual(["LSG", "KJV", "BSB"]);
+      expect(ids(next)).toEqual(["LSG", "BSB", "KJV"]);
       expect(picker(next).selectedIndex).toBe(0);
       expect(picker(next).status).toBe("ready");
     });
@@ -1309,8 +1312,9 @@ describe("readerReducer", () => {
     it("toggling a favorite again removes it and keeps it highlighted", () => {
       const next = dispatch(fetchedWith([BSB]), { type: "TranslationFavoriteToggled" });
       expect(picker(next).favorites).toEqual([]);
-      expect(ids(next)).toEqual(["KJV", "LSG", "BSB"]);
-      expect(picker(next).selectedIndex).toBe(2);
+      // BSB is the translation being read: it stays first without its star.
+      expect(ids(next)).toEqual(["BSB", "KJV", "LSG"]);
+      expect(picker(next).selectedIndex).toBe(0);
     });
 
     it("a new favorite goes after the existing ones in the saved list", () => {
@@ -1327,7 +1331,7 @@ describe("readerReducer", () => {
       const filtered = dispatch(fetchedWith([]), { type: "TranslationPickerQueryTyped", query: "english" });
       const next = dispatch(dispatch(filtered, { type: "TranslationPickerMovedDown" }), { type: "TranslationFavoriteToggled" });
       expect(picker(next).query).toBe("english");
-      expect(ids(next)).toEqual(["BSB", "KJV"]);
+      expect(ids(next)).toEqual(["KJV", "BSB"]);
       expect(picker(next).selectedIndex).toBe(0);
     });
 
