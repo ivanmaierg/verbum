@@ -17,6 +17,7 @@ ADRs capture significant architectural decisions, the alternatives considered, a
 | [0009](0009-language-portable-architecture.md) | Language-portable architecture (Go-port readiness) | superseded by 0010 | 2026-05-09 |
 | [0010](0010-typescript-native-architecture.md) | TypeScript-native architecture (Go-port commitment dropped) | accepted; its Effect-TS rejection superseded by 0011 | 2026-05-11 |
 | [0011](0011-effect-and-effect-ui.md) | Adopt Effect 4 and Effect UI | accepted | 2026-12-06 |
+| [0012](0012-visual-identity-shell-and-ghost.md) | Visual identity: Shell and Ghost (two themes, Latin titles, one signal color) | accepted | 2026-12-06 |
 
 ## Format
 

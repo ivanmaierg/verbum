@@ -9,6 +9,53 @@ How users interact with `verbum` — the journeys, the modes, the navigation mod
 - **Command palette (`Ctrl+K`) is the spine of the TUI.** Type anything — book name, reference, action — fuzzy-filtered, Enter to dispatch.
 - **Shell completion** (`verbum <TAB>`) covers the CLI side. Users should never type a book name in full anywhere.
 
+## The TUI as built (2026-12-06)
+
+The rest of this doc describes the target flow. Parts of it are not built yet. This section says what the TUI does today, with the names of the visual identity ([ADR 0012](decisions/0012-visual-identity-shell-and-ghost.md), sketches in [ui-sketches.md](ui-sketches.md)).
+
+**Screens**
+
+| Screen | When | What it shows |
+|---|---|---|
+| Welcome | `verbum` with no saved session | The inscription `VERBVM`, the incipit of John, a reference prompt. Type a reference and press Enter. |
+| Reading | A reference was opened, or `verbum` with a saved session | The frieze (Latin book name, Roman chapter, genre, translation), the verses, the HUD (position, translation code, cache tier, key hints). |
+| `INDEX` (the palette) | `/` | An overlay over the dimmed page. Sections: References, Books, Commands. |
+| `TRANSLATIONES` (the translation picker) | `t`, or the palette's `Switch translation` | An overlay with a filter. Favorites first, then the translation being read. |
+
+**Keys**
+
+| Where | Key | Action |
+|---|---|---|
+| Welcome | printable keys, Backspace | Type the reference |
+| Welcome | `Enter` | Open what was typed (a reference opens the chapter; a book opens its chapter grid) |
+| Welcome | `/`, `Tab`, `↑`, `↓` | Open the palette, which keeps what was typed |
+| Reading | `↑` `↓` | Move the cursor one verse |
+| Reading | `[` `]` | Previous and next page (the verses that fit the terminal) |
+| Reading | `n` `p` | Next and previous chapter. At the ends of a book the chapter stays, and the HUD says `last chapter reached` or `first chapter reached`. |
+| Reading | `t` | Open the translation picker |
+| Reading | `r` | Turn the red letter option on or off |
+| Reading | `/` | Open the palette |
+| Palette | `↑` `↓` | Move through the rows of every section |
+| Palette | `Tab` | Complete the selected row (a book opens its chapter grid; a reference becomes the query) |
+| Palette | `Enter` | Open the selected row |
+| Palette | `Esc` | Return to the view behind it (the chapter, or the welcome screen) |
+| Chapter and verse grids | arrows, `Enter`, `Esc` | Move, open, go back |
+| Translation picker | letters | Filter |
+| Translation picker | `Tab` | Toggle the favorite |
+| Translation picker | `Enter`, `Esc` | Switch, close |
+| Everywhere but the picker's filter | `q` | Quit |
+
+**Not built yet:** the Book List and Chapter List views, `Ctrl+K` and `:` for the palette (the key is `/`), `j` `k`, next and previous book (`N` `P`), mouse input, the palette's "Show keybindings" command, routing `verbum <book>` to the TUI, shell completion as described below, and a first-run translation picker (the first run starts in BSB).
+
+**Loading and errors**
+
+- A chapter that loads in less than about 150 ms changes nothing on screen until it is drawn.
+- A longer load dims the chapter on screen and shows two pointing hands that approach each other in the frieze.
+- A chapter that cannot be loaded leaves the chapter on screen in place. The HUD says why.
+- A first reference that cannot be loaded shows the error page: what happened, and what to try.
+
+**Options** (environment): `VERBUM_THEME=fresco|incunable`, `VERBUM_GLYPHS=plain`, `VERBUM_NO_MOTION=1`, `NO_COLOR=1`.
+
 ## Modes of interaction
 
 | Mode | Trigger | Purpose | Exit |
@@ -85,6 +132,8 @@ Five views in v1, each with a single responsibility:
 `Esc` always goes one level up. The Command Palette and Translation Picker are **overlays** — they appear above the current view and dismissing returns to it. They are not part of the hierarchy.
 
 ## Command palette (Ctrl+K) — the spine of the TUI
+
+> **Built today:** the key is `/`. The overlay is titled `INDEX`. It has three sections: References, Books and Commands (`Switch translation`, `Red letter`, `Quit`). The examples below with `niv`, `help` and `quit` describe the target, not today's palette.
 
 Pressing `Ctrl+K` (or `:`) anywhere opens an overlay with a fuzzy-filtered input. The palette dispatches **both references and commands**:
 
@@ -236,15 +285,15 @@ The schema-stable JSON output is the foundation for v11 (LLM/MCP integration) �
 
 1. User runs `verbum` with no args
 2. App reads `PreferencesStore` → finds last-read position (or first-run flow)
-3. TUI opens at Reading view at that passage
+3. TUI opens at Reading view at that passage. Without a saved position it opens on the welcome screen, where the user types a reference.
 4. User scrolls, navigates chapters/books, opens palette as needed
 5. On quit (`q` or `Ctrl+C`), current position is written to `PreferencesStore`
 
 ### Flow 4 — Use the command palette
 
-1. User presses `Ctrl+K` from any view
-2. Palette overlay opens; current view dims behind it
-3. User types `john 3` → suggestions appear ("John 3 — Gospel of John", "1 John 3", "Browse John")
+1. User presses `Ctrl+K` from any view (today: `/`)
+2. Palette overlay (`INDEX`) opens; current view dims behind it
+3. User types `john 3` → the References section lists "John 3" and "1 John 3", and the Books section lists the matching books
 4. User picks a suggestion with `↑/↓` and `Enter`
 5. Palette dismisses; selected action executes (jump to passage, open picker, etc.)
 
@@ -258,6 +307,8 @@ The schema-stable JSON output is the foundation for v11 (LLM/MCP integration) �
 6. Reading view updates in place
 
 ### Flow 6 — First run
+
+> **Built today:** the first run opens on the welcome screen in the Berean Standard Bible. The user types a reference. There is no translation picker step; `t` opens the picker later.
 
 1. User runs `verbum` for the first time — no preferences exist
 2. App fetches `/api/available_translations.json`
@@ -283,7 +334,8 @@ Try:
 
 ## Edge cases
 
-- **Network down on cold reference.** Fall back to a cached chapter in the same translation if any; otherwise show a clear network error.
+- **Network down on cold reference.** Show the error page: what happened and what to try (`verbum sync <translation>` to read offline). With a chapter on screen, that chapter stays and the HUD says the load failed.
+- **The ends of a book.** `n` on the last chapter and `p` on the first one keep the chapter on screen and say so in the HUD. verbum does not request a chapter that the book does not have.
 - **Verse range crosses chapter boundary.** Not supported in v1 — error with a suggestion to query each chapter separately.
 - **Ambiguous book name** (e.g. "john"). Default to the gospel; expose `1jn`, `2jn`, `3jn` as explicit alternatives. The palette and shell completion both surface all four.
 - **TUI quit during translation switch.** Position is saved as the new translation's reference, not the old.
@@ -292,6 +344,6 @@ Try:
 
 ## What this doc is *not*
 
-- **Not the visual design.** Detailed mockups, colors, exact widget chrome → `ui-sketches.md` (separate doc).
+- **Not the visual design.** Detailed mockups, colors, exact widget chrome → `ui-sketches.md` (separate doc), and [ADR 0012](decisions/0012-visual-identity-shell-and-ghost.md) for the identity.
 - **Not a user manual.** That's the README at ship time.
 - **Not the implementation plan.** This describes intent and behavior, not file structure or sequencing.

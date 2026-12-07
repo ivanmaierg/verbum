@@ -1,0 +1,140 @@
+# 0012 — Visual identity: Shell and Ghost
+
+- Status: accepted
+- Date: 2026-12-06
+- Amends: the visual philosophy in [ui-sketches.md](../ui-sketches.md) ("monochrome with one accent")
+
+## Context
+
+The TUI was monochrome with one accent hue (`#5BA0F2`). Real captures of the binary showed two kinds of problem:
+
+- **Defects.** The text was emitted as `rgb(255,255,255)`, so a light terminal could not show it. The reading view ran off the terminal. The welcome book cut words. Escape did not close the palette. The translation picker opened on 'Auhelawa and shifted its border on other scripts.
+- **No identity.** One hue marked everything that was not text: the wordmark, the cursor, a favorite, a title. Structure and state looked the same.
+
+Ivan saw two design rounds as HTML mockups and approved the second. The approved mock is [docs/design/shell-ghost-mock.html](../design/shell-ghost-mock.html). It holds the exact character grid of six screens and the two palettes.
+
+## Decision
+
+### One rule
+
+- **Shell** is structure and text. It has Renaissance forms: a frieze with spaced Roman capitals, Latin titles, double-line frames.
+- **Ghost** is everything alive: the cursor, focus, selection, loading, network and cache state. It has one signal color. It is the successor of the single `accent` token.
+
+### What verbum never does
+
+- It does **not** paint the background.
+- It does **not** force a base text color. Verse text uses the terminal's default foreground.
+- It does **not** decorate verse text: no drop cap, no superscript numbers. The verse number is in the gutter, and a blank line is between verses ("verses must breathe").
+
+Two narrow exceptions use a color behind text or a terminal background:
+
+- The selected row of an overlay has the signal color behind its text. The text uses the ground color that the theme was measured on.
+- An overlay must hide the page behind it. Its cells use the terminal's *default* background (`ESC[49m`), so they are opaque and still the terminal's own color.
+
+### Two themes
+
+**Fresco** is for a dark terminal. **Incunable** is for a light terminal. verbum asks the terminal with OpenTUI's `waitForThemeMode` before the first frame. A terminal that does not answer gets Fresco. `VERBUM_THEME=fresco|incunable` overrides the terminal.
+
+| Token | Fresco (dark) | Incunable (light) | Use |
+|---|---|---|---|
+| `text` | terminal default | terminal default | verse text, everything a person reads |
+| `stone` | `#a08e72` | `#857052` | rules, frames, the genre in the frieze |
+| `dim` | `#978c7a` | `#6f634a` | hints, labels, a page behind an overlay or a load |
+| `gold` | `#d9b24c` | `#7d5a0c` | identity: the wordmark's end, the Latin title, a favorite star, verse numbers (dimmed) |
+| `lapis` | `#8eaaf5` | `#2a4b9b` | the translation name and code, a command to type |
+| `rubric` | `#e59a80` | `#a8321e` | red letter, only when the option is on |
+| `signal` (ghost) | `#5fe8d2` | `#00665f` | cursor, focus, selection, position, live state |
+| `amber` | `#f2a93b` | `#8f5100` | warnings, the network state |
+
+Every text color is 4.2:1 or better on the backgrounds tested (`#1e1e1e` and `#17130f` for Fresco, `#ffffff` and `#efe6d2` for Incunable). `stone` draws rules, not text, and is 3:1 or better. A test checks these numbers (`src/tui/theme/theme.test.ts`).
+
+### Fewer colors
+
+| Terminal | What verbum emits |
+|---|---|
+| `COLORTERM=truecolor` or `24bit` | the hex values |
+| `TERM` with `256color` | the nearest slot of the 256-color palette |
+| any other `TERM` | slots 0-15: bright colors in Fresco, normal colors in Incunable |
+| `NO_COLOR` set, or `TERM=dumb` | no color escape. Structure comes from attributes and glyphs: DIM for `stone` and `dim`, BOLD for `gold`, `signal` and `amber`, ITALIC for `rubric`, inverse video for the selected row. |
+
+### Latin only in titles
+
+The frieze shows the book's Latin name, the chapter as a Roman numeral and the genre. The overlays have Latin titles (`INDEX`, `TRANSLATIONES`). The wordmark is the inscription `VERBVM`.
+
+Everything a person scans or types stays in English, with Arabic numerals: section names, rows, key hints, the position (`JHN·03·016`), messages. The UI language is English.
+
+**Source of the book names.** The Nova Vulgata, editio typica altera, as published by the Holy See:
+
+- <https://www.vatican.va/archive/bible/nova_vulgata/documents/nova-vulgata_vetus-testamentum_lt.html>
+- <https://www.vatican.va/archive/bible/nova_vulgata/documents/nova-vulgata_novum-testamentum_lt.html>
+
+The frieze uses a short form of each title (`src/tui/chrome/latin.ts`, with the full source title beside each entry):
+
+- The words "Liber", "Prophetia", "Evangelium secundum" and "Epistula" are left out.
+- A person's name is in the nominative: `IOANNES`, `ISAIAS`, `ESDRAS`.
+- A numbered book keeps its genitive, because the numeral stands for the book or the letter: `I SAMVELIS`, `I REGVM`, `I PARALIPOMENON`, `I PETRI`.
+- The catholic epistles keep the genitive, which tells them from the Gospels: `IACOBI`, `I IOANNIS`, `IVDAE`.
+- `IVDICVM` keeps the genitive it is cited with. `PSALMI` and `PROVERBIA` are the usual nominative titles.
+- A letter of Paul is named by its addressee: `AD ROMANOS`.
+- Capitals are written as in an inscription: V for U.
+
+A book with no Latin name in the table shows the name it is given.
+
+**Genres:** `LEX` (Genesis to Deuteronomy), `HISTORIA` (Joshua to Esther), `SAPIENTIA` (Job to Song of Songs), `PROPHETAE` (Isaiah to Malachi, and Revelation), `EVANGELIVM`, `ACTVS`, `EPISTVLAE`.
+
+### The screens
+
+| Screen | Shell | Ghost |
+|---|---|---|
+| Reading | The frieze: Latin title (gold), genre (stone), translation (lapis). Verse numbers in dimmed gold. | The HUD on the last line: position, cache tier (`◆ mem`, `◇ disk`, `○ net`), key hints. Focus is the manicule `☞` and the verse number in signal. The verse text is not inverted. |
+| Overlays | "Aediculae": a double-line stone frame, a gold Latin title in the top border, a matte of 3 blank columns at each side. | The prompt, the selected row, the keys of the footer. The page behind is dimmed. |
+| Welcome | The inscription `VERBVM` (`VERB` in the text color, `VM` in gold), the `✦` rule, the incipit `I N · P R I N C I P I O · E R A T · V E R B V M`. | The reference prompt, and the Greek of John 1:1 falling at the sides. The rain only uses blank cells. |
+| Loading | The chapter that was open stays on screen, dimmed. | Two manicules approach each other in the frieze. The HUD names what is coming in amber. |
+| Error | The message keeps the text color. | `⚠` and the network state in amber. |
+
+### Motion
+
+- No animation delays reading. A chapter is drawn the moment it lands.
+- The loading look shows only when the wait is longer than about 150 ms. A shorter load changes nothing on screen.
+- The rain runs only on the welcome screen, which a start with a saved session does not show.
+- `VERBUM_NO_MOTION=1` turns all motion off. A terminal that is not interactive has no motion.
+
+### Glyphs
+
+The glyphs `☞ ☜ ★ ✦ ⇥` can have an ambiguous width, and a console font may not have them. Each has a fallback: `VERBUM_GLYPHS=plain` uses `▶ ◀ * + Tab`, and rains the Latin of John 1:1, not the Greek. The Linux console and a dumb terminal get the plain set by default.
+
+### Red letter
+
+The words of Jesus in the rubric color are an option, **off by default**. `r` turns it on or off, and the choice is saved in `preferences.json` as an optional `redLetter` key.
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Keep "monochrome with one accent" and only fix the defects | The defects get fixed, but structure and live state still look the same, and there is no identity beyond a blue. |
+| Paint the background ("Pintado" in the mock) | The same look in every terminal, but it overrides the user's theme and transparency. Ivan chose the terminal's own background. |
+| One theme with mid-tone colors for both dark and light terminals | No single set of hues reaches 4.2:1 on both `#1e1e1e` and `#ffffff`. |
+| Latin for the whole UI | A person scans and types the UI. Latin there costs speed. Latin in titles costs nothing. |
+| Red letter on by default | It decorates verse text, which breaks "verses must breathe". It stays an opt-in. |
+| A drop cap or superscript verse numbers | Decoration inside the verse. Rejected for the same reason. |
+| Invert the focused verse | It makes the focused text harder to read. The manicule and the number mark it without touching the text. |
+
+## Consequences
+
+- **Good:** a reader sees at a glance what is structure (Shell) and what is alive (Ghost). A light terminal works. `NO_COLOR` and terminals with few colors work. The tokens are in one file (`src/tui/theme/theme.ts`).
+- **Trade-off:** two palettes to keep within contrast. A terminal that does not report its mode gets Fresco, which is wrong for a light terminal until the user sets `VERBUM_THEME`.
+- **Trade-off:** the theme is chosen once at start. It does not follow a change of the terminal's mode while verbum runs.
+- **Trade-off:** inside tmux and GNU screen, verbum sets `OPENTUI_FORCE_WCWIDTH`. OpenTUI counted grapheme clusters there, which dropped characters from Devanagari names.
+- **The CLI is not part of this decision.** One-shot output (`verbum john 3:16`) and `--help` keep their own styling.
+
+### Verified, and not verified
+
+- Verified in tmux 3.6a at 60x20, 76x22, 80x24 and 96x32, in both themes, with `NO_COLOR`, and with a 16-color `TERM`. The captures of each phase are in [docs/design/captures/](../design/captures/).
+- The glyphs `☞ ☜ ★ ✦ ⇥ ⚠ ◆ ◇ ○` are 1 column wide in tmux 3.6a.
+- Theme detection was tested through tmux's answer to the background query (a light pane chose Incunable, a dark pane chose Fresco).
+- **Not verified:** iTerm2, Ghostty, kitty, WezTerm, Terminal.app, Windows Terminal, GNU screen, and a CJK locale (where Greek capitals and the dingbats can be 2 columns wide).
+
+- **Revisit when:**
+  - A terminal that people use shows the glyphs at 2 columns, or lacks them. Then change the default glyph set for it.
+  - A palette token fails contrast on a common terminal theme.
+  - Ivan wants the theme to follow the terminal's mode while verbum runs.

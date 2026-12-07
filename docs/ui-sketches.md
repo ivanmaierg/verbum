@@ -1,157 +1,317 @@
 # UI Sketches
 
-Visual design for the TUI. ASCII mockups, style legend, focus states, and the rules that keep every screen consistent. This doc complements [user-flow.md](user-flow.md) (which says *what* views exist and *how* they connect) by showing *what they look like*.
+Visual design for the TUI: the tokens, the screens as they are built, and the rules that keep every screen consistent. This doc complements [user-flow.md](user-flow.md), which says *what* views exist and *how* they connect.
+
+The decision behind this design is [ADR 0012](decisions/0012-visual-identity-shell-and-ghost.md). The approved mock is [design/shell-ghost-mock.html](design/shell-ghost-mock.html): open it in a browser to see the six screens in both themes. Real captures of the binary, per phase, are in [design/captures/](design/captures/).
+
+## The rule: Shell and Ghost
+
+- **Shell** is structure and text. It has Renaissance forms: a frieze with spaced Roman capitals, Latin titles, double-line frames.
+- **Ghost** is everything alive: the cursor, focus, selection, loading, network and cache state. It has one signal color.
+
+Three things never change:
+
+- verbum does **not** paint the background.
+- verbum does **not** force a base text color. Verse text is the terminal's default foreground.
+- **Verses must breathe.** Verse text is never decorated: no drop cap, no superscript numbers, no inverse on focus. The verse number is in the gutter, and a blank line is between verses.
 
 ## Style legend
 
-verbum is **monochrome with one accent**. One reserved hue (accent blue) signals interactivity; everything else is default fg / `dim` / `bold` / `inverse`. Every visual distinction is carried by terminal *attributes* plus glyphs, layout, and the single accent token. We respect the user's terminal theme — the accent is one fixed truecolor value that degrades gracefully — and `NO_COLOR` disables all escapes when set.
+Two themes share one token set. **Fresco** is for a dark terminal, **Incunable** for a light one. verbum asks the terminal which it is. `VERBUM_THEME=fresco|incunable` overrides the answer.
 
-| Token | OpenTUI attribute / escape | Purpose | Example |
-|---|---|---|---|
-| `text` | default fg, no attrs | The focal content — what the user came to read | verse text, palette query, list items |
-| `muted` | `TextAttributes.DIM` | Everything that frames or labels the focal content | borders, references, verse numbers, hints, drop shadows, status bar, section headers |
-| `accent` | truecolor `#5BA0F2` (opencode blue) | Signals interactivity or the wordmark; one reserved hue | wordmark "um" half, focused verse indicator, reference header |
-| `error` | ANSI 31 (standard red) | CLI error output; gated on `isColorEnabled(stderr)` | parse errors, network errors |
-| `emphasis` | `TextAttributes.BOLD` | Used sparingly for headers and warnings that need weight without a hue | reference header in Reading view, error title |
-| `selection` | `TextAttributes.INVERSE` | Active selection / focus highlight (replaces what color usually does) | currently-focused verse, palette top result, picker highlight |
-| `marker` | glyph in the gutter | Pre-attribute pointer that survives in piped output | `▶` next to the focused row |
+| Token | Fresco | Incunable | Use | Example |
+|---|---|---|---|---|
+| `text` | terminal default | terminal default | what a person reads | verse text, the typed query, list rows |
+| `stone` | `#a08e72` | `#857052` | rules and frames | `═══`, `───`, `╔══╗`, the genre in the frieze |
+| `dim` | `#978c7a` | `#6f634a` | hints and labels | key hints, section headers, the page behind an overlay |
+| `gold` | `#d9b24c` | `#7d5a0c` | identity | `VM` of the wordmark, `IOANNES · III`, `★`, verse numbers (dimmed) |
+| `lapis` | `#8eaaf5` | `#2a4b9b` | the translation | `Berean Standard Bible`, `BSB`, a command to type |
+| `rubric` | `#e59a80` | `#a8321e` | red letter | the words of Jesus, only when the option is on |
+| `signal` | `#5fe8d2` | `#00665f` | the ghost | `☞`, the focused verse number, `JHN·03·016`, the selected row, `▸` |
+| `amber` | `#f2a93b` | `#8f5100` | warnings | `⚠`, `○ net`, a notice in the HUD |
 
-**The rule that drives every styling decision: accent is the only hue.** Secondary elements fade via `dim`; the primary content stays at fg default. The single accent token marks what the user can act on. This keeps scripture visually loudest while the one hue guides attention.
+Every text color is 4.2:1 or better on the backgrounds tested. The tokens are in `src/tui/theme/theme.ts`.
 
-Borders: rounded corners on overlays (palette, pickers); square borders on full-screen views. Border characters themselves are `muted`.
+**With fewer colors.** A 256-color terminal gets the nearest palette slot. A 16-color terminal gets slots 0-15. With `NO_COLOR`, there is no color at all: `stone` and `dim` are DIM, `gold`, `signal` and `amber` are BOLD, `rubric` is ITALIC, and the selected row is inverse video.
+
+**Glyphs.** `☞ ☜ ★ ✦ ⇥ ⚠ ◆ ◇ ○`. Each has a fallback: `VERBUM_GLYPHS=plain` gives `▶ ◀ * + Tab ! # = o`.
 
 ## Visual identity
 
-The brand is **`verbum`** — Latin for "the Word" (John 1:1). The wordmark is rendered with `figlet` using the **ANSI Shadow** font, split into two halves: `"Verb"` (dim) and `"um"` (accent blue), generated at build time by `bun run generate:banner` (script: `scripts/generate-banner.ts`) and committed to `src/cli/banner.ts` as two string constants (`BANNER_DIM_PART`, `BANNER_ACCENT_PART`). The two-tone wordmark embodies the accent direction: one hue, one purpose.
+The brand is **`verbum`**: Latin for "the Word" (John 1:1).
 
-### Color philosophy
+### The wordmark
 
-Three tiers govern every surface. Everything maps to exactly one of them:
-
-1. **`text`** — default fg, no attributes. Verse text always lives here. It is the only fully-lit thing on screen. Never dim, never decorated.
-2. **`muted`** — `TextAttributes.DIM`. Everything that frames or guides: borders, reference labels, chrome, hints, drop shadows. Fades so the verse breathes.
-3. **`accent`** (`#5BA0F2`, opencode blue) — one reserved hue. Used only where interactivity or identity must be named: the wordmark "um" half, focused state indicators, and the reference header in the Reading view. Gated on `isColorEnabled` so it degrades to plain text in pipes and `NO_COLOR` environments.
-
-Error output uses the `error` token (ANSI 31 red) on `stderr`, also `isColorEnabled`-gated. It is not part of the three content tiers — it is a system signal, not a content attribute.
-
-**Verses must breathe.** Verse text is always `text` — never dim, never bold, never inverse, never decorated. The chrome fades; the verse stays at full weight.
-
-Red-letter editions (Jesus's words in red) were considered and explicitly rejected as a default. If revisited later, only as an opt-in toggle, never on by default.
-
-### Welcome screen (first run + `verbum --help`)
-
-The full identity composition: ANSI Shadow wordmark with the version right-aligned beneath it, then a two-page open-book frame whose top edges meet in a peak, a drop shadow anchoring it to the surface, and a bookmark ribbon hanging off the spine. Verses inside the book stay at default fg; everything else (chrome, refs, shadow, ribbon, hint) is `muted`.
+The wordmark is the inscription **`VERBVM`**, rendered with `figlet` in the **ANSI Shadow** font. It has two tones: `VERB` in the terminal's text color and `VM` in gold. `bun run generate:banner` (script: `scripts/generate-banner.ts`) writes it to `src/cli/banner.ts` as two arrays of lines (`BANNER_TEXT_LINES`, `BANNER_GOLD_LINES`). Do not edit that file by hand. `figlet` is a `devDependency`: it does not ship at runtime.
 
 ```
-
 ██╗   ██╗███████╗██████╗ ██████╗ ██╗   ██╗███╗   ███╗
 ██║   ██║██╔════╝██╔══██╗██╔══██╗██║   ██║████╗ ████║
 ██║   ██║█████╗  ██████╔╝██████╔╝██║   ██║██╔████╔██║
-╚██╗ ██╔╝██╔══╝  ██╔══██╗██╔══██╗██║   ██║██║╚██╔╝██║
- ╚████╔╝ ███████╗██║  ██║██████╔╝╚██████╔╝██║ ╚═╝ ██║
-  ╚═══╝  ╚══════╝╚═╝  ╚═╝╚═════╝  ╚═════╝ ╚═╝     ╚═╝
-                                               v0.1.0
-
- ╱‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾╲╱‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾╲
-│  ✦ Genesis 1:1                    │  ✦ John 3:16                      │
-│   ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾ │ ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾   │
-│  In the beginning God created the │  For God so loved the world that  │
-│  heavens and the earth.           │  He gave His one and only Son,    │
-│                                   │  that everyone who believes in    │
-│                                   │  Him shall not perish but have    │
-│                                   │  eternal life.                    │
-│                                   │                                   │
- ╲__________________________________╲╱_________________________________╱
-  ╲░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░╲╱░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░╱
-                                                                  ┃
-                                                                /
-                                                                ▼
-
-  ? help • q quit
-```
-
-The 3D effect comes from:
-
-- The ANSI Shadow wordmark's block-shadow letterforms (`█` faces with `╗` `╝` `╚` `╔` shadow edges)
-- Twin angled `╱‾‾‾╲╱‾‾‾╲` top edges suggesting two pages cresting at the spine of an open book
-- The bookmark ribbon (`┃` `/` `▼`) dangling from the right page
-- Drop shadow `░░░` on the desk surface beneath the book
-
-> **Implementation note.** The verse text inside the book is wrapped by words and each page is padded by display width (`bookVerseRows` in `src/tui/app/view.ts`), so no word is cut and the right border stays in place. The book is shown only when the terminal has room for it (73 columns, 24 rows); a smaller terminal shows the wordmark and the hint.
-
-### `verbum --version` (compact)
-
-When the welcome screen is overkill, just the wordmark plus a one-line tagline:
-
-```
-$ verbum --version
-
-██╗   ██╗███████╗██████╗ ██████╗ ██╗   ██╗███╗   ███╗
-██║   ██║██╔════╝██╔══██╗██╔══██╗██║   ██║████╗ ████║
-██║   ██║█████╗  ██████╔╝██████╔╝██║   ██║██╔████╔██║
-╚██╗ ██╔╝██╔══╝  ██╔══██╗██╔══██╗██║   ██║██║╚██╔╝██║
- ╚████╔╝ ███████╗██║  ██║██████╔╝╚██████╔╝██║ ╚═╝ ██║
-  ╚═══╝  ╚══════╝╚═╝  ╚═╝╚═════╝  ╚═════╝ ╚═╝     ╚═╝
-
-  v0.1.0  ·  read scripture in your terminal  ·  bible.helloao.org
+╚██╗ ██╔╝██╔══╝  ██╔══██╗██╔══██╗╚██╗ ██╔╝██║╚██╔╝██║
+ ╚████╔╝ ███████╗██║  ██║██████╔╝ ╚████╔╝ ██║ ╚═╝ ██║
+  ╚═══╝  ╚══════╝╚═╝  ╚═╝╚═════╝   ╚═══╝  ╚═╝     ╚═╝
 ```
 
 ### The motif: `✦`
 
-Used as a subtle accent throughout:
+The `✦` stays as the identity's small mark. Today it is in the rule of the welcome screen: `──────────────  ✦  ──────────────`.
 
-- Section dividers in lists (`─── ✦  Old Testament  ✦ ───`)
-- Verse markers in the welcome screen (`✦ Genesis 1:1`)
-- Bullet points in the help screen
-- Empty-state decorations
+### Latin only in titles
 
-**Where ASCII art does *not* go:** the Reading view itself. Verses must breathe — no decoration around scripture. The art is for entry points (welcome, `--version`, `--help`) and quiet accents (section dividers).
+Latin is for titles: the frieze (`IOANNES · III`, `E V A N G E L I V M`), the overlay titles (`INDEX`, `TRANSLATIONES`), the wordmark and the incipit. Everything a person scans or types is in English, with Arabic numerals.
 
-### Generation
+- The book names are the Nova Vulgata titles in a short form, with V for U in capitals: `GENESIS`, `PSALMI`, `IOANNES`, `AD ROMANOS`, `I IOANNIS`, `APOCALYPSIS`. The table and its rules are in `src/tui/chrome/latin.ts`.
+- The genres are `LEX`, `HISTORIA`, `SAPIENTIA`, `PROPHETAE`, `EVANGELIVM`, `ACTVS`, `EPISTVLAE`.
+- A chapter is a Roman numeral in the frieze (`CXIX`) and an Arabic number everywhere else (`PSA·119·105`).
 
-The figlet wordmark is generated at build time, not hand-typed in source. A small build step writes it to `src/cli/banner.ts` as a string constant. This means:
+## Welcome screen
 
-- We can change the font / wordmark in one place by changing the `figlet` invocation
-- No risk of someone editing the ASCII manually and breaking alignment
-- The figlet npm package becomes a `devDependency` only — not shipped at runtime
-
-## Reading view
-
-The default and most-used view. Header shows the current reference and translation. Body is the chapter content. Status bar shows hint keybindings.
+The first run, when there is no saved session. A start with a saved session opens the chapter, not this screen.
 
 ```
-┌─ John 3 ─ Berean Standard Bible ─────────────────────────────────┐
-│                                                                  │
-│  14 Just as Moses lifted up the snake in the wilderness, so      │
-│     must the Son of Man be lifted up,                            │
-│                                                                  │
-│  15 that everyone who believes in Him may have eternal life.     │
-│                                                                  │
-│▶ 16 For God so loved the world that He gave His one and only     │
-│     Son, that everyone who believes in Him shall not perish      │
-│     but have eternal life.                                       │
-│                                                                  │
-│  17 For God did not send His Son into the world to condemn the   │
-│     world, but to save the world through Him.                    │
-│                                                                  │
-│  18 Whoever believes in Him is not condemned, but whoever does   │
-│     not believe has already been condemned, because they have    │
-│     not believed in the name of God's one and only Son.          │
-│                                                                  │
-├──────────────────────────────────────────────────────────────────┤
-│  j/k scroll  •  n/p chapter  •  Ctrl+K palette  •  q quit        │
-└──────────────────────────────────────────────────────────────────┘
+ Ν     Τ
+ Α     Ο   ██╗   ██╗███████╗██████╗ ██████╗ ██╗   ██╗███╗   ███╗
+ Ρ     Ν   ██║   ██║██╔════╝██╔══██╗██╔══██╗██║   ██║████╗ ████║
+ Χ     Θ   ██║   ██║█████╗  ██████╔╝██████╔╝██║   ██║██╔████╔██║
+ Η     Ε   ╚██╗ ██╔╝██╔══╝  ██╔══██╗██╔══██╗╚██╗ ██╔╝██║╚██╔╝██║
+ Η     Ο    ╚████╔╝ ███████╗██║  ██║██████╔╝ ╚████╔╝ ██║ ╚═╝ ██║
+       Ν     ╚═══╝  ╚══════╝╚═╝  ╚═╝╚═════╝   ╚═══╝  ╚═╝     ╚═╝    Θ
+       Ε                                                  v0.1.0    Ε
+       Ν                                                            Ο
+                     ──────────────  ✦  ──────────────              Ν
+     Ν                                                              Ε
+     Ε        I N · P R I N C I P I O · E R A T · V E R B V M       Ν
+     Ν                          Ioannes I, 1                            Λ
+     Α                                                                  Ο
+     Ρ                                                                Σ Γ
+     Χ                           ▸ john 3▌                            Η Ο
+                                                                      Ν Σ
+                 ↵ open John 3   ·   / palette   ·   q quit           Π
+                                                                      Ρ   Ν
+   Ν                                                                  Ο   Θ
+────────────────────────────────────────────────────────────────────────────
+ VERBVM │ BSB │ ◆ ready                        type a reference, then Enter
 ```
 
 **Visual rules:**
 
-- Verse number: `muted`, right-aligned in a 3-char gutter
-- Verse text: `primary`
-- Focused verse: `accent` color on the line + `▶` marker in the gutter
-- Reference header: `accent`, bold
-- Translation tag: `muted`
+- `VERB` is `text`, `VM` is `gold`. The version is `dim`. The rule is `stone` with a `gold` `✦`.
+- The incipit `I N · P R I N C I P I O · E R A T · V E R B V M` is `stone`. `Ioannes I, 1` is `dim`.
+- The prompt `▸` and the cursor `▌` are `signal`. What the reader typed is `text`.
+- The keys (`↵`, `/`, `q`) are `signal`, their words `dim`. The hint names what Enter does: `open John 3`, `browse John`.
+- The HUD is the last row, as in the reading view.
+- **The rain** is the Greek of John 1:1 (`ΕΝ ΑΡΧΗ ΗΝ Ο ΛΟΓΟΣ …`) in four columns at each side. The head of a drop is `signal`; its tail fades into the ground. **The rain only uses blank cells**: a drop skips a row where its column is inside the row's content or next to it.
 
-## Book List view
+**Keys:** the keys type the reference. Backspace removes. Enter opens it. `/`, Tab and the arrows open the palette, which keeps what was typed. `q` quits.
+
+**Motion:** the rain moves every 110 ms. `VERBUM_NO_MOTION=1` stops it.
+
+## Reading view
+
+The default and most-used view. The page is at most 76 columns wide, centred, with no side borders.
+
+```
+════════════════════════════════════════════════════════════════════════════
+ IOANNES · III              E V A N G E L I V M       Berean Standard Bible
+────────────────────────────────────────────────────────────────────────────
+
+       14  Just as Moses lifted up the snake in the wilderness, so the
+           Son of Man must be lifted up,
+
+       15  that everyone who believes in Him may have eternal life.
+
+    ☞  16  For God so loved the world that He gave His one and only
+           Son, that everyone who believes in Him shall not perish but
+           have eternal life.
+
+       17  For God did not send His Son into the world to condemn the
+           world, but to save the world through Him.
+
+────────────────────────────────────────────────────────────────────────────
+ JHN·03·016 │ BSB │ ◆ mem     n p chapter  t translation  / palette  q quit
+```
+
+**The frieze** (Shell) says where the reader is:
+
+- Left: the Latin book name and the Roman chapter, in `gold`.
+- Centre: the genre in spaced capitals, in `stone`. In a narrow terminal the genre is dropped first.
+- Right: the translation name, in `lapis`.
+- A double rule above it and a single rule below it, in `stone`.
+
+**The HUD** (Ghost) is always the last line:
+
+- The position `JHN·03·016` (book, chapter, verse) in `signal`.
+- The translation code in `lapis`.
+- The cache tier: `◆ mem`, `◇ disk` (both `signal`), `○ net` (`amber`). It says where this copy of the chapter came from.
+- `red letter` in `rubric`, while that option is on.
+- A notice in `amber`, when there is one: `⚠ last chapter reached`.
+- The key hints in `dim`, at the right. Hints that do not fit are dropped from the left.
+
+**The verses:**
+
+- A verse row is: 4 columns of margin, the manicule, a blank column, the number right-aligned in 3 columns, 2 blank columns, then the text at column 11.
+- The verse number is dimmed `gold`.
+- **Focus** is the manicule `☞` and the verse number, both in `signal`. The verse text is not inverted and not recolored.
+- A blank line is between verses.
+- A page holds the verses that fit the terminal's rows. `[` and `]` move by that page.
+
+## Overlays (aediculae)
+
+An overlay is an "aedicula": a double-line `stone` frame, a `gold` Latin title in the top border, a matte of 3 blank columns at each side, and its key hints inside. The page behind it (frieze, verses, HUD) is dimmed. The overlay clears the page's whole width on its rows.
+
+The frame is at most 58 columns wide. It starts 3 rows from the top (2 in a short terminal) and is never taller than the terminal less 2 rows above and below. Lists show the rows that fit, around the selection.
+
+### INDEX: the command palette
+
+```
+════════════════════════════════════════════════════════════════════════════
+ IOANNES · III              E V A N G E L I V M       Berean Standard Bible
+────────────────────────────────────────────────────────────────────────────
+         ╔════════════════════════ INDEX ═════════════════════════╗
+         ║  ▸ john 3                                              ║
+         ║  ────────────────────────────────────────────────────  ║
+         ║  References                                            ║
+         ║  ▸ John 3          chapter 3 of 21                     ║
+         ║    1 John 3        chapter 3 of 5                      ║
+         ║                                                        ║
+         ║  Books                                                 ║
+         ║    John            21 chapters                         ║
+         ║    1 John          5 chapters                          ║
+         ║                                                        ║
+         ║  Commands                                              ║
+         ║    Switch translation                                  ║
+         ║  ────────────────────────────────────────────────────  ║
+         ║  ⇥ complete   ↑↓ move   ↵ open   esc cancel            ║
+         ╚════════════════════════════════════════════════════════╝
+────────────────────────────────────────────────────────────────────────────
+ JHN·03·016 │ BSB │ ◆ mem     n p chapter  t translation  / palette  q quit
+```
+
+**Sections.** An empty section is hidden.
+
+| Section | Rows | Enter |
+|---|---|---|
+| References | The query as typed, when it parses, then the same chapter and verse in the other books that match | Opens the reference |
+| Books | The matching books, with their chapter count | Opens the book's chapter grid (below) |
+| Commands | `Switch translation`, `Red letter`, `Quit` | Runs the command |
+
+- "Show keybindings" from the first sketch is **not built**: there is no keybindings view.
+- The selected row is the `signal` color behind the text. The top row is selected as the reader types. An empty query selects nothing.
+- Tab completes the selected row: a book opens its chapter grid, a reference becomes the query.
+- Section headers are `dim`. The keys of the footer are `signal`, their words `dim`.
+- A query that does not parse shows `⚠ couldn't parse "…"` under the prompt (`⚠` in `amber`). The palette stays open.
+
+**The chapter grid** is the palette's second step, and **the verse grid** its third. Both are number grids in the same frame, 10 cells per row. The selected cell has the manicule, in `signal`.
+
+```
+         ╔════════════════════════ INDEX ═════════════════════════╗
+         ║  ▸ Psalms                                              ║
+         ║  ────────────────────────────────────────────────────  ║
+         ║  Pick a chapter — Psalms                               ║
+         ║  1    2    3    4    5    6    7    8    9    10       ║
+         ║  11   12   13   14   15   16   17   18   19   20       ║
+         ║ ☞21   22   23   24   25   26   27   28   29   30       ║
+         ║  ────────────────────────────────────────────────────  ║
+         ║  ←↑↓→ move   ↵ open   esc back                         ║
+         ╚════════════════════════════════════════════════════════╝
+```
+
+### TRANSLATIONES: the translation picker
+
+```
+         ╔════════════════════ TRANSLATIONES ═════════════════════╗
+         ║                                                        ║
+         ║  ▸ type to filter                                      ║
+         ║  ────────────────────────────────────────────────────  ║
+         ║  ★ eng_kja  King James Version + Apocrypha   English   ║
+         ║    BSB      Berean Standard Bible (current)  English   ║
+         ║    kud_wbt  Yaubada Yana Walo Yemidi Vauvau… 'Auhela…  ║
+         ║    aau_wbt  God so Sokior-ok Iwon            Abau      ║
+         ║  ────────────────────────────────────────────────────  ║
+         ║  ⇥ favorite   ↵ switch   esc close                     ║
+         ╚════════════════════════════════════════════════════════╝
+```
+
+- **Order:** the favorites, then the translation being read, then the rest by language. With 1000+ translations from helloao.org, favorites turn the picker from "endless scroll" into "two keys".
+- **A row:** the favorite star in `gold`, the translation code in `lapis`, the name in `text`, the language in `dim`. The translation being read has `(current)`.
+- Every column is padded and cut by display width, so a name in any script keeps the frame's border in place.
+- **Keys:** type to filter. `↑ ↓` move. `Enter` switches. `Tab` toggles the favorite (not `f`: the filter takes every letter). `Esc` closes.
+
+## Loading
+
+While a chapter that is not cached loads:
+
+```
+════════════════════════════════════════════════════════════════════════════
+ IOANNES · III           ──☞                    ☜──   Berean Standard Bible
+────────────────────────────────────────────────────────────────────────────
+       (the chapter that was open, dimmed)
+────────────────────────────────────────────────────────────────────────────
+ JHN·04·001 │ BSB │ ○ net ··                              loading chapter 4
+```
+
+- **A load shorter than about 150 ms changes nothing on screen.** The chapter that was open stays as it is until the new one is drawn.
+- **A longer load** dims the chapter. Two manicules approach each other in the frieze (`signal`, with `stone` rules). The HUD names what is coming: the position of the target, `○ net` with its dots in `amber`, and `loading chapter 4`.
+- **The chapter is drawn the moment it lands.** After a visible load, the joined manicules `────────────☞☜────────────` stay in the frieze for about 300 ms, and the HUD says `arrived`.
+- `VERBUM_NO_MOTION=1`: the manicules stand still, and there is no arrival.
+
+## Error states
+
+Errors are loud and actionable. Never silent.
+
+### A chapter that cannot be opened, with a chapter on screen
+
+The chapter on screen stays. The HUD says what happened, in `amber`, until the next key:
+
+```
+ JHN·21·025 │ BSB │ ⚠ last chapter reached                / palette  q quit
+ JHN·03·016 │ BSB │ ⚠ John 4 is not in Berean Standard Bible       q quit
+ JHN·03·016 │ BSB │ ⚠ could not load John 4: network unreachable   q quit
+```
+
+`n` on the last chapter of a book and `p` on the first one never request a chapter that the book does not have.
+
+### A first reference that cannot be opened (the error page)
+
+```
+════════════════════════════════════════════════════════════════════════════
+ IOANNES · III              E V A N G E L I V M       Berean Standard Bible
+────────────────────────────────────────────────────────────────────────────
+
+       ⚠  Could not load this chapter.
+
+          The Bible API is unreachable, and this chapter is not in the
+          local cache yet.
+
+          Try
+            • Check your network
+            • Switch to a chapter or translation you already read
+            • Run verbum sync BSB to read offline
+
+────────────────────────────────────────────────────────────────────────────
+ JHN·03 │ BSB │ ○ net  unreachable                        / palette  q quit
+```
+
+- `⚠` and the network state are `amber`. **The text keeps its color.** `Try` is `dim`, the bullets `stone`, a command to type `lapis`.
+- The page has a copy for each failure: no network, a chapter the translation does not have, a translation that is not listed, an answer verbum cannot read.
+
+## Red letter (an option, off by default)
+
+With the option on, the words of Jesus are the `rubric` color. The narrator's words in the same verse keep the text color. `r` turns the option on or off; the palette has a `Red letter` command. The choice is saved.
+
+```
+        3  Jesus replied, “Truly, truly, I tell you, no one can see the      <- from “Truly on: rubric
+           kingdom of God unless he is born again. ”
+```
+
+Without the option, every verse is the terminal's text color. Which words are marked comes from the translation (BSB marks them).
+
+## Views that are not built yet
+
+The Book List and the Chapter List below are sketches from before the identity (ADR 0012). They are **not built**. Today the palette's Books section and its chapter grid do this work. When these views are built, they follow the identity: a frieze and a HUD, no side borders, tokens and not a single accent.
+
+### Book List view
 
 All 66 books, grouped by Old / New Testament. Two-column layout uses width efficiently. Filter input lives at the top.
 
@@ -196,7 +356,7 @@ When filtering, non-matching items disappear and the matches collapse into a sin
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-## Chapter List view
+### Chapter List view
 
 For one book, all chapters laid out as a numeric grid. Quick to scan, easy to jump.
 
@@ -212,148 +372,13 @@ For one book, all chapters laid out as a numeric grid. Quick to scan, easy to ju
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-Each chapter cell is a fixed width (5 chars). Selected chapter has `accent` background; unselected use `muted` background.
-
-## Translation Picker (overlay)
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                                                                  │
-│              ╭────────────────────────────────────╮              │
-│              │  Switch translation                │              │
-│              │  Filter:                           │              │
-│              ├────────────────────────────────────┤              │
-│              │  ★ Favorites                       │              │
-│              │  ▶ Berean Standard Bible (current) │              │
-│              │    King James Version              │              │
-│              │    Reina-Valera 1960               │              │
-│              │                                    │              │
-│              │  All translations                  │              │
-│              │  English                           │              │
-│              │    New International Version       │              │
-│              │    English Standard Version        │              │
-│              │  Spanish                           │              │
-│              │    Nueva Versión Internacional     │              │
-│              │  ...                               │              │
-│              ╰────────────────────────────────────╯              │
-│   (reading view dimmed in background)                            │
-│                                                                  │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-**Layout (built 2026-12-06: favorites first, each with a ★, then the translation being read, marked `(current)`, then the rest; no section headers yet):** Favorites section at the top (if any exist), then all translations grouped by language. Current translation marked `(current)`. With 1000+ translations available from helloao.org, favorites turn the picker from "endless scroll" into "two clicks." The list shows the rows that fit the terminal, around the selection; every row is padded and cut by display width.
-
-**Interactions:**
-
-- Type any letter → filter activates (search bar)
-- `j/k` move selection
-- `Enter` → switch to that translation
-- `Tab` → toggle favorite on the highlighted translation (picker stays open, star marker appears or disappears). Not `f`: the filter takes every letter.
-- `Esc` → dismiss
-
-When filtering, both sections are searched together; matches preserve their section grouping.
-
-## Command Palette (overlay) — the spine of the TUI
-
-Centered overlay; whatever view is behind dims to `dim`. Three result sections: References, Books, Commands. Top result auto-highlighted.
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                                                                  │
-│             ╭───────────────────────────────────────╮            │
-│             │ ▶ john 3_                             │            │
-│             ├───────────────────────────────────────┤            │
-│             │ References                            │            │
-│             │ ▶ John 3        Gospel of John (36v)  │            │
-│             │   1 John 3      Epistle (24v)         │            │
-│             │                                       │            │
-│             │ Books                                 │            │
-│             │   Browse John (chapter list)          │            │
-│             │                                       │            │
-│             │ Commands                              │            │
-│             │   Switch translation                  │            │
-│             │   Show keybindings                    │            │
-│             │   Quit                                │            │
-│             ╰───────────────────────────────────────╯            │
-│                                                                  │
-│  Tab complete  •  ↑↓ move  •  Enter open  •  Esc cancel          │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-Section headers (`References`, `Books`, `Commands`) are `muted`, slightly indented, no separator. Empty sections are hidden entirely (e.g. typing "asdf" hides the References section).
-
-## Error states
-
-Errors are loud and actionable. Never silent.
-
-### Network error (cold reference, no cache)
-
-```
-┌─ John 3 ─ Berean Standard Bible ─────────────────────────────────┐
-│                                                                  │
-│   ⚠ Could not load this chapter.                                 │
-│                                                                  │
-│     The Bible API is unreachable, and this chapter isn't         │
-│     in the local cache yet.                                      │
-│                                                                  │
-│     Try:                                                         │
-│       • Check your network                                       │
-│       • Switch to a previously-read translation/chapter          │
-│       • Run `verbum cache list` to see what's available offline   │
-│                                                                  │
-├──────────────────────────────────────────────────────────────────┤
-│  Ctrl+K palette  •  q quit                                       │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-The `⚠` glyph and message body are `error`. Action items stay `primary`.
-
-### Parse error (palette, non-blocking)
-
-In the palette, parse failures don't interrupt — we just hide the References section:
-
-```
-╭───────────────────────────────────────╮
-│ ▶ asdf_                               │
-├───────────────────────────────────────┤
-│ Commands                              │
-│   Show keybindings                    │
-│   Quit                                │
-╰───────────────────────────────────────╯
-```
-
-The user keeps typing or hits Esc. No error overlay, no popup.
-
-## First-run / empty states
-
-### First run (no preferences yet)
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                                                                  │
-│         Welcome to verbum                                     │
-│                                                                  │
-│         Pick a translation to get started:                       │
-│                                                                  │
-│              ╭────────────────────────────────────╮              │
-│              │  Filter:                           │              │
-│              ├────────────────────────────────────┤              │
-│              │  English                           │              │
-│              │  ▶ Berean Standard Bible           │              │
-│              │    King James Version              │              │
-│              │    New International Version       │              │
-│              │  Spanish                           │              │
-│              │    Reina-Valera 1960               │              │
-│              ╰────────────────────────────────────╯              │
-│                                                                  │
-│         You can change this anytime with Ctrl+K → "translation"  │
-│                                                                  │
-└──────────────────────────────────────────────────────────────────┘
-```
+Each chapter cell is a fixed width (5 chars). The selected chapter is marked like the selected cell of the palette's grid.
 
 ## CLI output formats
 
 Three output modes, selectable with `--format`. The default is TTY-aware (`text`).
+
+The one-shot CLI keeps its own styling: ADR 0012 covers the TUI. The token names in this section (`accent`, `muted`, `primary`) are the CLI's, not the TUI's.
 
 ### Default — TTY interactive
 
@@ -421,32 +446,40 @@ Schema-stable across versions. Each verse is a discrete object — an LLM can qu
 
 | Element | Rule |
 |---|---|
-| Header height | 1 content line + 1 border line = 2 |
-| Status bar | 1 content line + 1 border line, always at bottom |
-| Vertical padding inside sections | 1 line |
-| Horizontal padding inside borders | 2 chars |
-| Minimum terminal size | 60 cols × 20 rows (gracefully degrade below) |
-| Reading page | as many verses as fit the body rows (wrapped rows + one blank row between verses); `[` `]` move by that page |
-| Key hints | hints that do not fit the frame width are dropped from the left |
-| Overlays (palette, picker) | centered, 80% width up to 60 chars max, height fits content |
+| Page width | at most 76 columns, centred; a narrower terminal gives it every column |
+| Frieze | 3 rows: a double rule, the frieze line, a single rule |
+| HUD | 2 rows: a single rule and the HUD line, **always the last rows** |
+| Verse rows | the rows between them, less one blank row at the top |
+| Verse prefix | 11 columns: margin (4), manicule (1), blank (1), number (3), blank (2) |
+| Right margin of the text | 5 columns on a full page, 2 on a narrow one |
+| Reading page | as many verses as fit the verse rows (wrapped rows and one blank row between verses); `[` `]` move by that page |
+| Key hints | hints that do not fit are dropped from the left; a single hint that does not fit is cut |
+| Overlay | a frame of at most 58 columns, a matte of 3 columns at each side, 3 rows from the top (2 below 22 rows), at most the terminal's rows less 4 |
+| Minimum terminal size | 60 columns × 20 rows (below that, verbum says so and does not start) |
+| Widths | every pad and cut uses display width, not string length |
 
 ## Typography
 
 | Element | Style |
 |---|---|
-| Verse text | `primary`, normal weight — never decorated |
-| Verse number | `muted`, right-aligned in 3-char gutter |
-| Focused verse | `▶` `marker` in the gutter + `selection` (inverse) on the line |
-| Reference header | `emphasis` (bold), default fg |
-| Translation tag | `muted`, in parens |
-| Section headers (in palette / lists) | `muted`, slight indent |
-| Footnote markers | `emphasis` (bold), superscript-style |
-| Keybind hints in status bar | `muted`, separated by `•` |
-| Error title (`⚠ ...`) | `emphasis` (bold), default fg — the `⚠` glyph carries the alarm, not a hue |
-| Background view behind an open overlay | unchanged — overlay border + position carry the focus, no extra dimming pass |
+| Verse text | `text` (the terminal's default foreground), never decorated |
+| Verse number | dimmed `gold`, right-aligned in 3 columns |
+| Focused verse | the manicule `☞` and the number in `signal`; the text is unchanged |
+| Words of Jesus | `rubric`, only with the red letter option on |
+| Frieze title | `gold`, Latin capitals with V for U, Roman chapter |
+| Frieze genre | `stone`, spaced capitals |
+| Translation name and code | `lapis` |
+| Rules and frames | `stone` |
+| Position in the HUD | `signal` |
+| Cache tier | `signal` glyph (`amber` for the network), `dim` label |
+| Key hints | `dim`; in an overlay's footer the key is `signal` and its word `dim` |
+| Section headers | `dim` |
+| Selected row of an overlay | the `signal` color behind the text |
+| Warning (`⚠`), a notice, the network state | `amber`; the message text keeps its color |
+| The page behind an overlay or a visible load | every token `dim` |
 
 ## What this doc is *not*
 
-- **Not a CSS / theme spec.** Color values get picked when we hook up OpenTUI's theme system. This doc describes *intent*, not hex codes.
-- **Not implementation.** The actual component code references this doc but lives in `src/tui/components/`.
-- **Not the user manual.** That's the README at ship time.
+- **Not the decision record.** The reasons, the alternatives and what was verified are in [ADR 0012](decisions/0012-visual-identity-shell-and-ghost.md).
+- **Not implementation.** The code is in `src/tui/theme/` (tokens), `src/tui/chrome/` (pure layout and the Latin data) and `src/tui/app/` (the views).
+- **Not the user manual.** That is the README.
