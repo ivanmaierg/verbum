@@ -248,9 +248,13 @@ describe("TUI app (OpenTUI test renderer)", () => {
   // it leaves a debug trace with the PreferencesError.
   it("a failed favorite save leaves a debug log entry", async () => {
     const entries: Array<{ level: string; text: string }> = [];
+    // Settles when the trace arrives: the test waits on it, not on a clock.
+    let traced: () => void = () => {};
+    const tracedOnce = new Promise<void>((resolve) => (traced = resolve));
     const capture = Logger.layer([
       Logger.make(({ logLevel, message }) => {
         entries.push({ level: logLevel, text: JSON.stringify(message) });
+        if (JSON.stringify(message).includes("favorite")) traced();
       }),
     ]);
     const failing = Layer.effect(
@@ -280,7 +284,7 @@ describe("TUI app (OpenTUI test renderer)", () => {
         yield* app.pressKey("t");
         yield* frameWith(app, "World English Bible");
         yield* app.pressKey("\t");
-        for (let i = 0; i < 50 && !entries.some((e) => e.text.includes("favorite")); i++) yield* Effect.sleep("20 millis");
+        yield* Effect.promise(() => tracedOnce).pipe(Effect.timeout("10 seconds"));
       }).pipe(
         Effect.scoped,
         Effect.provide(layer),

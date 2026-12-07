@@ -1,5 +1,9 @@
 import { describe, it, expect } from "bun:test";
-import { terminalProblem } from "@/tui/run-tui";
+import { Effect } from "effect";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { debugLogLayer, terminalProblem } from "@/tui/run-tui";
 import { isStaleResult } from "@/tui/app/app";
 import type { ReaderState } from "@/tui/reader/reader-reducer";
 import type { Reference } from "@/domain/reference";
@@ -79,5 +83,39 @@ describe("isStaleResult (fetch results apply only to the load they answer)", () 
     expect(
       isStaleResult(loadingJohn3, { type: "PassageFetched", passage: { reference: ref("JHN", 3), verses: [] } }, "KJV"),
     ).toBe(true);
+  });
+});
+
+// VERBUM_DEBUG_LOG (review of PR #32, R3-002): the debug log sink.
+describe("debugLogLayer", () => {
+  const run = (file: string | undefined) =>
+    Effect.runPromise(Effect.logDebug("favorite not saved", { _tag: "PreferencesError" }).pipe(Effect.provide(debugLogLayer(file))));
+
+  it("with a file, debug entries are appended to it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "verbum-debug-log-"));
+    try {
+      const file = join(dir, "debug.log");
+      await run(file);
+      await run(file);
+      const lines = readFileSync(file, "utf8").trim().split("\n");
+      expect(lines.length).toBe(2);
+      expect(lines[0]).toContain("Debug");
+      expect(lines[0]).toContain("favorite not saved");
+      expect(lines[0]).toContain("PreferencesError");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("unset or empty: no file and no debug logging; a file that cannot be written is ignored", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "verbum-debug-log-"));
+    try {
+      await run(undefined);
+      await run("");
+      await run(join(dir, "missing-dir", "debug.log"));
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

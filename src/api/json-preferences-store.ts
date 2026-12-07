@@ -85,8 +85,19 @@ export const makeJsonPreferencesStore = (directory: string) =>
     // file next to it and renames over it. The file keeps its permission
     // bits (review of PR #32: R1-001, R4-001, R3-001). A new file gets the
     // default mode.
+    // A dangling link (its target not created yet) also stays a link: the
+    // save creates the target (second review pass, R3-001).
+    const danglingLinkTarget = fs.readLink(file).pipe(
+      Effect.map((link) => ({ target: path.resolve(directory, link), mode: undefined })),
+    );
     const existingTarget = fs.realPath(file).pipe(
-      Effect.flatMap((target) => Effect.map(fs.stat(target), (info) => ({ target, mode: info.mode & 0o7777 }))),
+      Effect.flatMap((target) =>
+        Effect.map(fs.stat(target), (info): { target: string; mode: number | undefined } => ({
+          target,
+          mode: info.mode & 0o7777,
+        })),
+      ),
+      Effect.catch(() => danglingLinkTarget),
       Effect.option,
     );
 
@@ -100,7 +111,7 @@ export const makeJsonPreferencesStore = (directory: string) =>
           `${path.basename(target)}.${process.pid}.${crypto.randomUUID()}.tmp`,
         );
         yield* fs.writeFileString(temporary, JSON.stringify(prefs, null, 2) + "\n").pipe(
-          Effect.andThen(existing === undefined ? Effect.void : fs.chmod(temporary, existing.mode)),
+          Effect.andThen(existing?.mode === undefined ? Effect.void : fs.chmod(temporary, existing.mode)),
           Effect.andThen(fs.rename(temporary, target)),
           Effect.tapError(() => Effect.ignore(fs.remove(temporary))),
         );

@@ -198,6 +198,22 @@ describe("JSON preferences store (ADR 0008)", () => {
     expect(readdirSync(dir)).toEqual([PREFERENCES_FILE]);
   });
 
+  // Review of PR #32, second pass (R3-001): a link whose target does not
+  // exist yet (a dotfiles checkout not populated) also stays a link.
+  it("a dangling symlink stays a link; the save creates its target", async () => {
+    const dir = join(root, "dangling");
+    const dotfiles = join(root, "dotfiles-empty");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(dotfiles, { recursive: true });
+    const target = join(dotfiles, "verbum-preferences.json");
+    const link = join(dir, PREFERENCES_FILE);
+    symlinkSync(target, link);
+    await withStore(dir, (store) => store.saveSession(session));
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 1, session });
+    expect(readdirSync(dotfiles)).toEqual(["verbum-preferences.json"]);
+  });
+
   it("a save keeps the file's permission bits", async () => {
     const dir = join(root, "mode");
     await withStore(dir, (store) => store.saveSession(session));
