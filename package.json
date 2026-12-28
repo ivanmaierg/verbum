@@ -40,16 +40,16 @@
     "test:hooks": "bun test ./scripts/hooks"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.2.0",
-    "@effect/ui-opentui": "4.2.0",
-    "@opentui/core": "0.9.13",
-    "effect": "4.2.0"
+    "@effect/platform-bun": "4.2.2",
+    "@effect/ui-opentui": "4.2.2",
+    "@opentui/core": "0.9.19",
+    "effect": "4.2.2"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/figlet": "1.12.0",
-    "@types/node": "26.6.11",
-    "figlet": "1.13.0",
+    "@types/node": "26.6.12",
+    "figlet": "1.13.2",
     "typescript": "5.9.3"
   }
 }
